@@ -6,7 +6,10 @@ import express, {
 } from "express";
 import { configDotenv } from "dotenv";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import { connectToDB } from "./lib/db.ts";
+import authRouter from "./routes/auth.route.ts";
+import userRouter from "./routes/user.route.ts";
 configDotenv();
 
 const app: Express = express();
@@ -20,6 +23,7 @@ app.use(
 );
 
 app.use(express.json());
+app.use(cookieParser());
 
 // DB Connection
 connectToDB();
@@ -29,6 +33,10 @@ const port: number = Number(process.env.PORT) || 5000;
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World!");
 });
+
+// routes
+app.use("/api/auth", authRouter);
+app.use("/api/users", userRouter);
 
 //error handler
 
