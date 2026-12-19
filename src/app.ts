@@ -32,8 +32,6 @@ app.use(cookieParser());
 // DB Connection
 connectToDB();
 
-const port: number = Number(process.env.PORT) || 5000;
-
 app.get("/", (req: Request, res: Response) => {
   res.send("Hello World!");
 });
@@ -51,6 +49,11 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ message });
 });
 
-app.listen(port, () => {
-  console.log(`Server is running at http://localhost:${port}`);
-});
+if (!process.env.VERCEL) {
+  const port: number = Number(process.env.PORT) || 5000;
+  app.listen(port, () => {
+    console.log(`Server is running at ${port}`);
+  });
+}
+
+export default app;

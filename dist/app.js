@@ -9,14 +9,17 @@ configDotenv();
 const app = express();
 // middleware
 app.use(cors({
-    origin: ["http://localhost:3000"],
+    origin: [
+        "http://localhost:3000",
+        "https://frmic-frontend.vercel.app",
+        "https://www.frmic-frontend.vercel.app",
+    ],
     credentials: true,
 }));
 app.use(express.json());
 app.use(cookieParser());
 // DB Connection
 connectToDB();
-const port = Number(process.env.PORT) || 5000;
 app.get("/", (req, res) => {
     res.send("Hello World!");
 });
@@ -30,6 +33,10 @@ app.use((error, _req, res, _next) => {
     const message = error.message || "Internal Server Error";
     res.status(status).json({ message });
 });
-app.listen(port, () => {
-    console.log(`Server is running at http://localhost:${port}`);
-});
+if (!process.env.VERCEL) {
+    const port = Number(process.env.PORT) || 5000;
+    app.listen(port, () => {
+        console.log(`Server is running at ${port}`);
+    });
+}
+export default app;
