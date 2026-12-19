@@ -17,7 +17,11 @@ const app: Express = express();
 // middleware
 app.use(
   cors({
-    origin: ["http://localhost:3000"],
+    origin: [
+      "http://localhost:3000",
+      "https://frmic-frontend.vercel.app",
+      "https://www.frmic-frontend.vercel.app",
+    ],
     credentials: true,
   }),
 );
