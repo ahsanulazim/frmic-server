@@ -2,6 +2,8 @@ import type { NextFunction, Response } from "express";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.ts";
 import { User } from "../models/User.ts";
 
+// Create a User
+
 export const createUser = async (
   req: AuthenticatedRequest,
   res: Response,
@@ -53,6 +55,8 @@ export const createUser = async (
   }
 };
 
+//Getting logged in user data
+
 export const getMe = async (
   req: AuthenticatedRequest,
   res: Response,
@@ -76,4 +80,14 @@ export const getMe = async (
   } catch (error) {
     next(error);
   }
+};
+
+//All Users info for admin
+
+export const getAllUsers = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  //all user info getting logic
 };

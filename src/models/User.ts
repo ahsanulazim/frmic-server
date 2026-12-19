@@ -11,7 +11,13 @@ const userSchema = new Schema(
       trim: true,
     },
     emailVerified: { type: Boolean, required: true, default: false },
-    phone: { type: String, unique: true, trim: true, default: undefined },
+    phone: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      default: undefined,
+    },
     role: {
       type: String,
       enum: ["customer", "member", "admin"],
@@ -24,3 +30,10 @@ const userSchema = new Schema(
 
 export type IUser = InferSchemaType<typeof userSchema> & { _id: string };
 export const User = mongoose.model("User", userSchema);
+
+// Ensure existing non-sparse `phone_1` index in MongoDB is replaced with sparse unique index
+mongoose.connection.once("open", () => {
+  User.syncIndexes().catch((err) => {
+    console.error("Failed to sync User indexes:", err);
+  });
+});
