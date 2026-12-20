@@ -10,6 +10,9 @@ import cookieParser from "cookie-parser";
 import { connectToDB } from "./lib/db.ts";
 import authRouter from "./routes/auth.route.ts";
 import userRouter from "./routes/user.route.ts";
+import productRouter from "./routes/product.route.ts";
+import uploadRouter from "./routes/upload.route.ts";
+import attributeRouter from "./routes/attribute.route.ts";
 configDotenv();
 
 const app: Express = express();
@@ -39,6 +42,9 @@ app.get("/", (req: Request, res: Response) => {
 // routes
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
+app.use("/api/products", productRouter);
+app.use("/api/upload", uploadRouter);
+app.use("/api/attributes", attributeRouter);
 
 //error handler
 

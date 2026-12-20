@@ -23,6 +23,8 @@ const userSchema = new Schema(
       enum: ["customer", "member", "admin"],
       default: "customer",
     },
+    orders: { type: Number, default: 0, min: 0 },
+    totalSpend: { type: Number, default: 0, min: 0 },
     firebaseUid: { type: String, required: true, unique: true },
   },
   { timestamps: true },
