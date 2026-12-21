@@ -5,6 +5,10 @@ import cookieParser from "cookie-parser";
 import { connectToDB } from "./lib/db.js";
 import authRouter from "./routes/auth.route.js";
 import userRouter from "./routes/user.route.js";
+import productRouter from "./routes/product.route.js";
+import uploadRouter from "./routes/upload.route.js";
+import attributeRouter from "./routes/attribute.route.js";
+import categoryRouter from "./routes/category.route.js";
 configDotenv();
 const app = express();
 // middleware
@@ -26,6 +30,10 @@ app.get("/", (req, res) => {
 // routes
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
+app.use("/api/products", productRouter);
+app.use("/api/upload", uploadRouter);
+app.use("/api/attributes", attributeRouter);
+app.use("/api/categories", categoryRouter);
 //error handler
 app.use((error, _req, res, _next) => {
     console.log(error.message);

@@ -1,0 +1,7 @@
+import { Router } from "express";
+import { deleteCloudinaryImage, getCloudinarySignature, } from "../controllers/upload.controller.js";
+import { requireAuth, requireRole } from "../middlewares/auth.middleware.js";
+const uploadRouter = Router();
+uploadRouter.post("/cloudinary-signature", requireAuth, requireRole("admin", "member"), getCloudinarySignature);
+uploadRouter.post("/cloudinary-delete", requireAuth, requireRole("admin", "member"), deleteCloudinaryImage);
+export default uploadRouter;

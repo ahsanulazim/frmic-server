@@ -224,11 +224,23 @@ export const getAllProducts = async (
       typeof req.query.search === "string" ? req.query.search.trim() : "";
     const status =
       typeof req.query.status === "string" ? req.query.status.trim() : "";
+    const visibility =
+      typeof req.query.visibility === "string" ? req.query.visibility.trim() : "";
     const category =
       typeof req.query.category === "string" ? req.query.category.trim() : "";
 
     const filter: Record<string, unknown> = {};
     if (status) filter.status = status;
+    if (visibility) {
+      const visibilityValues = visibility
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+      filter.visibility =
+        visibilityValues.length > 1
+          ? { $in: visibilityValues }
+          : visibilityValues[0];
+    }
     if (category) filter.category = category;
     if (search) {
       filter.$or = [
@@ -244,11 +256,31 @@ export const getAllProducts = async (
     const totalPages = Math.max(Math.ceil(totalProducts / limit), 1);
     const skip = (page - 1) * limit;
 
-    const products = await Product.find(filter)
+    const rawProducts = await Product.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
+      .populate<{
+        categoryId?: { _id: mongoose.Types.ObjectId; slug?: string } | null;
+      }>("categoryId", "slug")
       .lean();
+
+    const products = rawProducts.map((product) => {
+      const populatedCat =
+        product.categoryId &&
+        typeof product.categoryId === "object" &&
+        "slug" in product.categoryId
+          ? product.categoryId
+          : null;
+
+      return {
+        ...product,
+        categoryId: populatedCat
+          ? String(populatedCat._id)
+          : product.categoryId,
+        categorySlug: populatedCat?.slug ?? "",
+      };
+    });
 
     res.status(200).json({
       products,
@@ -281,6 +313,80 @@ export const getProductById = async (
       return;
     }
     res.status(200).json({ product });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const formatPublicProduct = (product: any) => {
+  const populatedCat =
+    product.categoryId &&
+    typeof product.categoryId === "object" &&
+    "slug" in product.categoryId
+      ? product.categoryId
+      : null;
+
+  return {
+    ...product,
+    categoryId: populatedCat ? String(populatedCat._id) : product.categoryId,
+    categorySlug: populatedCat?.slug || normalizeSlug(product.category || ""),
+  };
+};
+
+export const getProductBySlug = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const rawSlug = typeof req.params.slug === "string" ? req.params.slug : "";
+    const slug = normalizeSlug(rawSlug);
+
+    if (!slug) {
+      res.status(400).json({ message: "Product slug is required" });
+      return;
+    }
+
+    const rawProduct = await Product.findOne({
+      slug,
+      status: "published",
+      visibility: { $in: ["public", "featured"] },
+    })
+      .populate<{
+        categoryId?: { _id: mongoose.Types.ObjectId; slug?: string } | null;
+      }>("categoryId", "slug")
+      .lean();
+
+    if (!rawProduct) {
+      res.status(404).json({ message: "Product not found" });
+      return;
+    }
+
+    const product = formatPublicProduct(rawProduct);
+
+    const relatedFilter: Record<string, unknown> = {
+      _id: { $ne: rawProduct._id },
+      status: "published",
+      visibility: { $in: ["public", "featured"] },
+    };
+
+    if (product.categoryId) {
+      relatedFilter.categoryId = product.categoryId;
+    } else if (product.category) {
+      relatedFilter.category = product.category;
+    }
+
+    const rawRelated = await Product.find(relatedFilter)
+      .sort({ createdAt: -1 })
+      .limit(4)
+      .populate<{
+        categoryId?: { _id: mongoose.Types.ObjectId; slug?: string } | null;
+      }>("categoryId", "slug")
+      .lean();
+
+    const relatedProducts = rawRelated.map(formatPublicProduct);
+
+    res.status(200).json({ product, relatedProducts });
   } catch (error) {
     next(error);
   }
