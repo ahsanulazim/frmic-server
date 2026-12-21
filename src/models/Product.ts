@@ -135,7 +135,17 @@ const productSchema = new Schema(
 
     // Organization
     category: { type: String, required: true, trim: true },
+    categoryId: {
+      type: Schema.Types.ObjectId,
+      ref: "Category",
+      default: undefined,
+    },
     subcategory: { type: String, trim: true, default: "" },
+    subcategoryId: {
+      type: Schema.Types.ObjectId,
+      ref: "Category",
+      default: undefined,
+    },
     collections: { type: [String], default: [] },
     tags: { type: [String], default: [] },
 
@@ -154,6 +164,7 @@ const productSchema = new Schema(
 
 productSchema.index({ status: 1, visibility: 1, createdAt: -1 });
 productSchema.index({ category: 1, subcategory: 1 });
+productSchema.index({ categoryId: 1, subcategoryId: 1 });
 productSchema.index({ collections: 1 });
 productSchema.index({
   title: "text",

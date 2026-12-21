@@ -1,6 +1,63 @@
 import type { NextFunction, Request, Response } from "express";
+import mongoose from "mongoose";
+import { Category } from "../models/Category.ts";
 import { Product } from "../models/Product.ts";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.ts";
+
+const resolveCategoryFields = async (payload: Record<string, any>) => {
+  let category =
+    typeof payload.category === "string" ? payload.category.trim() : "";
+  let categoryId =
+    typeof payload.categoryId === "string" &&
+    mongoose.Types.ObjectId.isValid(payload.categoryId)
+      ? payload.categoryId
+      : undefined;
+
+  if (categoryId) {
+    const catDoc = await Category.findById(categoryId).select("_id name").lean();
+    if (catDoc) {
+      category = catDoc.name;
+      categoryId = String(catDoc._id);
+    }
+  } else if (category) {
+    const catDoc = await Category.findOne({ name: category })
+      .select("_id name")
+      .lean();
+    if (catDoc) {
+      categoryId = String(catDoc._id);
+    }
+  }
+
+  let subcategory =
+    typeof payload.subcategory === "string" ? payload.subcategory.trim() : "";
+  let subcategoryId =
+    typeof payload.subcategoryId === "string" &&
+    mongoose.Types.ObjectId.isValid(payload.subcategoryId)
+      ? payload.subcategoryId
+      : undefined;
+
+  if (subcategoryId) {
+    const subDoc = await Category.findById(subcategoryId)
+      .select("_id name")
+      .lean();
+    if (subDoc) {
+      subcategory = subDoc.name;
+      subcategoryId = String(subDoc._id);
+    }
+  } else if (subcategory) {
+    const subDoc = await Category.findOne({ name: subcategory })
+      .select("_id name")
+      .lean();
+    if (subDoc) {
+      subcategoryId = String(subDoc._id);
+    }
+  } else {
+    subcategory = "";
+    subcategoryId = undefined;
+  }
+
+  return { category, categoryId, subcategory, subcategoryId };
+};
 
 const normalizeSlug = (value: string) =>
   value
@@ -119,11 +176,16 @@ export const createProduct = async (
       }
     }
 
+    const resolvedCategories = await resolveCategoryFields(payload);
+
     const product = await Product.create({
       ...payload,
       title,
       slug,
-      category,
+      category: resolvedCategories.category || category,
+      categoryId: resolvedCategories.categoryId,
+      subcategory: resolvedCategories.subcategory,
+      subcategoryId: resolvedCategories.subcategoryId,
       sku,
       regularPrice,
       publishedAt:
@@ -231,7 +293,7 @@ export const updateProduct = async (
 ) => {
   try {
     const { id } = req.params;
-    const payload = req.body ?? {};
+    const payload = { ...(req.body ?? {}) };
 
     if (typeof payload.slug === "string" && payload.slug.trim()) {
       payload.slug = normalizeSlug(payload.slug);
@@ -249,14 +311,65 @@ export const updateProduct = async (
       }
     }
 
-    const updated = await Product.findByIdAndUpdate(
-      id,
-      {
+    let unsetSku = false;
+    if ("sku" in payload) {
+      const trimmedSku =
+        typeof payload.sku === "string" ? payload.sku.trim() : "";
+      if (trimmedSku) {
+        const existingSku = await Product.findOne({
+          sku: trimmedSku,
+          _id: { $ne: id },
+        })
+          .select("_id")
+          .lean();
+        if (existingSku) {
+          res.status(409).json({
+            message: `A product with SKU "${trimmedSku}" already exists`,
+          });
+          return;
+        }
+        payload.sku = trimmedSku;
+      } else {
+        delete payload.sku;
+        unsetSku = true;
+      }
+    }
+
+    if (payload.status === "published" && !payload.publishedAt) {
+      payload.publishedAt = new Date();
+    }
+
+    if (
+      "category" in payload ||
+      "categoryId" in payload ||
+      "subcategory" in payload ||
+      "subcategoryId" in payload
+    ) {
+      const resolvedCategories = await resolveCategoryFields(payload);
+      if ("category" in payload || "categoryId" in payload) {
+        payload.category = resolvedCategories.category;
+        payload.categoryId = resolvedCategories.categoryId ?? null;
+      }
+      if ("subcategory" in payload || "subcategoryId" in payload) {
+        payload.subcategory = resolvedCategories.subcategory;
+        payload.subcategoryId = resolvedCategories.subcategoryId ?? null;
+      }
+    }
+
+    const updateDoc: Record<string, unknown> = {
+      $set: {
         ...payload,
         updatedBy: req.dbUser?._id,
       },
-      { new: true, runValidators: true },
-    );
+    };
+    if (unsetSku) {
+      updateDoc.$unset = { sku: 1 };
+    }
+
+    const updated = await Product.findByIdAndUpdate(id, updateDoc, {
+      new: true,
+      runValidators: true,
+    });
 
     if (!updated) {
       res.status(404).json({ message: "Product not found" });
@@ -267,7 +380,14 @@ export const updateProduct = async (
       message: "Product updated successfully",
       product: updated,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 11000) {
+      const duplicateField = Object.keys(error.keyPattern ?? {})[0] || "field";
+      res.status(409).json({
+        message: `Duplicate ${duplicateField} value already exists`,
+      });
+      return;
+    }
     next(error);
   }
 };
