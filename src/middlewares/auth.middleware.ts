@@ -35,6 +35,39 @@ export const requireAuth = async (
   }
 };
 
+export const optionalAuth = async (
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const sessionCookie = req.cookies?.session;
+    if (!sessionCookie) {
+      next();
+      return;
+    }
+
+    const decoded = await getAdminAuth().verifySessionCookie(sessionCookie, true);
+    req.user = decoded;
+
+    const dbUser = await User.findOne({ firebaseUid: decoded.uid })
+      .select("_id role email name")
+      .lean();
+
+    if (dbUser) {
+      req.dbUser = {
+        _id: String(dbUser._id),
+        role: dbUser.role,
+        email: dbUser.email,
+        name: dbUser.name,
+      };
+    }
+  } catch {
+    // Ignore invalid/expired cookie for optional auth (allow guest checkout)
+  }
+  next();
+};
+
 export const requireRole = (...allowedRoles: UserRole[]) => {
   return async (
     req: AuthenticatedRequest,

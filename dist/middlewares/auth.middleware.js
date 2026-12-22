@@ -14,6 +14,32 @@ export const requireAuth = async (req, res, next) => {
         res.status(401).json({ message: "Unauthorized" });
     }
 };
+export const optionalAuth = async (req, _res, next) => {
+    try {
+        const sessionCookie = req.cookies?.session;
+        if (!sessionCookie) {
+            next();
+            return;
+        }
+        const decoded = await getAdminAuth().verifySessionCookie(sessionCookie, true);
+        req.user = decoded;
+        const dbUser = await User.findOne({ firebaseUid: decoded.uid })
+            .select("_id role email name")
+            .lean();
+        if (dbUser) {
+            req.dbUser = {
+                _id: String(dbUser._id),
+                role: dbUser.role,
+                email: dbUser.email,
+                name: dbUser.name,
+            };
+        }
+    }
+    catch {
+        // Ignore invalid/expired cookie for optional auth (allow guest checkout)
+    }
+    next();
+};
 export const requireRole = (...allowedRoles) => {
     return async (req, res, next) => {
         try {

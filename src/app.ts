@@ -14,6 +14,7 @@ import productRouter from "./routes/product.route.ts";
 import uploadRouter from "./routes/upload.route.ts";
 import attributeRouter from "./routes/attribute.route.ts";
 import categoryRouter from "./routes/category.route.ts";
+import orderRouter from "./routes/order.route.ts";
 configDotenv();
 
 const app: Express = express();
@@ -47,6 +48,7 @@ app.use("/api/products", productRouter);
 app.use("/api/upload", uploadRouter);
 app.use("/api/attributes", attributeRouter);
 app.use("/api/categories", categoryRouter);
+app.use("/api/orders", orderRouter);
 
 //error handler
 

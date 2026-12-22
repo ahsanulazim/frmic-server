@@ -9,6 +9,7 @@ import productRouter from "./routes/product.route.js";
 import uploadRouter from "./routes/upload.route.js";
 import attributeRouter from "./routes/attribute.route.js";
 import categoryRouter from "./routes/category.route.js";
+import orderRouter from "./routes/order.route.js";
 configDotenv();
 const app = express();
 // middleware
@@ -34,6 +35,7 @@ app.use("/api/products", productRouter);
 app.use("/api/upload", uploadRouter);
 app.use("/api/attributes", attributeRouter);
 app.use("/api/categories", categoryRouter);
+app.use("/api/orders", orderRouter);
 //error handler
 app.use((error, _req, res, _next) => {
     console.log(error.message);
