@@ -32,7 +32,7 @@ const orderSchema = new Schema({
     customer: {
         fullName: { type: String, required: true, trim: true },
         companyName: { type: String, trim: true, default: "" },
-        email: { type: String, required: true, trim: true, lowercase: true },
+        email: { type: String, trim: true, lowercase: true, default: "" },
         phone: { type: String, required: true, trim: true },
     },
     shippingAddress: { type: orderAddressSchema, required: true },
@@ -78,5 +78,35 @@ const orderSchema = new Schema({
     taxes: { type: Number, required: true, min: 0, default: 0 },
     couponDiscount: { type: Number, required: true, min: 0, default: 0 },
     total: { type: Number, required: true, min: 0 },
+    courier: {
+        type: new Schema({
+            provider: {
+                type: String,
+                enum: ["steadfast"],
+                default: "steadfast",
+            },
+            consignmentId: { type: Number, index: true },
+            trackingCode: { type: String, trim: true, index: true },
+            invoice: { type: String, trim: true },
+            status: { type: String, trim: true },
+            returnStatus: { type: String, trim: true },
+            deliveryCharge: { type: Number, default: 0 },
+            codAmount: { type: Number, default: 0 },
+            trackingMessage: { type: String, trim: true, default: "" },
+            bookedAt: { type: Date },
+            lastSyncedAt: { type: Date },
+            trackingHistory: {
+                type: [
+                    new Schema({
+                        status: { type: String, trim: true, default: "" },
+                        message: { type: String, trim: true, default: "" },
+                        updatedAt: { type: Date, default: Date.now },
+                    }, { _id: false }),
+                ],
+                default: [],
+            },
+        }, { _id: false }),
+        default: undefined,
+    },
 }, { timestamps: true });
 export const Order = mongoose.model("Order", orderSchema);

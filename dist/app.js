@@ -10,6 +10,8 @@ import uploadRouter from "./routes/upload.route.js";
 import attributeRouter from "./routes/attribute.route.js";
 import categoryRouter from "./routes/category.route.js";
 import orderRouter from "./routes/order.route.js";
+import courierRouter from "./routes/courier.route.js";
+import { handleSteadfastWebhook } from "./controllers/courier.controller.js";
 configDotenv();
 const app = express();
 // middleware
@@ -21,6 +23,8 @@ app.use(cors({
     ],
     credentials: true,
 }));
+// Steadfast webhook requires raw body for HMAC-SHA256 X-Signature verification
+app.post("/api/webhooks/steadfast", express.raw({ type: "application/json" }), handleSteadfastWebhook);
 app.use(express.json());
 app.use(cookieParser());
 // DB Connection
@@ -36,6 +40,7 @@ app.use("/api/upload", uploadRouter);
 app.use("/api/attributes", attributeRouter);
 app.use("/api/categories", categoryRouter);
 app.use("/api/orders", orderRouter);
+app.use("/api/courier", courierRouter);
 //error handler
 app.use((error, _req, res, _next) => {
     console.log(error.message);
