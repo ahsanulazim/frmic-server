@@ -228,57 +228,379 @@ export const getAllProducts = async (
       typeof req.query.visibility === "string" ? req.query.visibility.trim() : "";
     const category =
       typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const categorySlug =
+      typeof req.query.categorySlug === "string"
+        ? req.query.categorySlug.trim().toLowerCase()
+        : "";
+    const categoriesParam =
+      typeof req.query.categories === "string"
+        ? req.query.categories.trim()
+        : "";
+    const availabilityParam =
+      typeof req.query.availability === "string"
+        ? req.query.availability.trim()
+        : "";
+    const sortParam =
+      typeof req.query.sort === "string" ? req.query.sort.trim() : "default";
 
-    const filter: Record<string, unknown> = {};
-    if (status) filter.status = status;
+    const minPriceRaw =
+      req.query.minPrice !== undefined && req.query.minPrice !== ""
+        ? Number(req.query.minPrice)
+        : undefined;
+    const maxPriceRaw =
+      req.query.maxPrice !== undefined && req.query.maxPrice !== ""
+        ? Number(req.query.maxPrice)
+        : undefined;
+
+    let parsedAttributes: Record<string, string[]> = {};
+    if (
+      typeof req.query.attributes === "string" &&
+      req.query.attributes.trim()
+    ) {
+      try {
+        const raw = JSON.parse(req.query.attributes);
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          for (const [key, val] of Object.entries(raw)) {
+            if (Array.isArray(val)) {
+              const cleaned = val
+                .map((v) => String(v).trim())
+                .filter(Boolean);
+              if (cleaned.length > 0) {
+                parsedAttributes[key.trim()] = cleaned;
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed attributes JSON
+      }
+    }
+
+    const facetsMatch: Record<string, unknown> = {};
+    if (status) facetsMatch.status = status;
     if (visibility) {
       const visibilityValues = visibility
         .split(",")
         .map((v) => v.trim())
         .filter(Boolean);
-      filter.visibility =
+      facetsMatch.visibility =
         visibilityValues.length > 1
           ? { $in: visibilityValues }
           : visibilityValues[0];
     }
-    if (category) filter.category = category;
+    if (category) facetsMatch.category = category;
+
+    if (categorySlug) {
+      const catDoc = await Category.findOne({ slug: categorySlug })
+        .select("_id name slug")
+        .lean();
+
+      if (!catDoc) {
+        res.status(200).json({
+          products: [],
+          pagination: {
+            page,
+            limit,
+            totalProducts: 0,
+            totalPages: 1,
+            from: 0,
+            to: 0,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
+          facets: { maxPrice: 0 },
+        });
+        return;
+      }
+
+      facetsMatch.$or = [
+        { categoryId: catDoc._id },
+        { subcategoryId: catDoc._id },
+        { category: catDoc.name },
+      ];
+    }
+
+    const baseMatch: Record<string, unknown> = { ...facetsMatch };
+
+    if (categoriesParam && !categorySlug) {
+      const catSlugs = categoriesParam
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+
+      if (catSlugs.length > 0) {
+        const matchedCats = await Category.find({ slug: { $in: catSlugs } })
+          .select("_id name")
+          .lean();
+
+        const catIds = matchedCats.map((c) => c._id);
+        const catNames = matchedCats.map((c) => c.name);
+
+        if (catIds.length > 0 || catNames.length > 0) {
+          const catFilter = {
+            $or: [
+              ...(catIds.length > 0
+                ? [
+                    { categoryId: { $in: catIds } },
+                    { subcategoryId: { $in: catIds } },
+                  ]
+                : []),
+              ...(catNames.length > 0 ? [{ category: { $in: catNames } }] : []),
+            ],
+          };
+
+          if (baseMatch.$or) {
+            baseMatch.$and = [{ $or: baseMatch.$or }, catFilter];
+            delete baseMatch.$or;
+          } else {
+            baseMatch.$or = catFilter.$or;
+          }
+        }
+      }
+    }
+
     if (search) {
-      filter.$or = [
+      const searchOr = [
         { title: { $regex: search, $options: "i" } },
         { slug: { $regex: search, $options: "i" } },
         { sku: { $regex: search, $options: "i" } },
         { category: { $regex: search, $options: "i" } },
         { tags: { $regex: search, $options: "i" } },
       ];
+      if (baseMatch.$or) {
+        baseMatch.$and = [
+          ...((baseMatch.$and as unknown[]) || []),
+          { $or: baseMatch.$or },
+          { $or: searchOr },
+        ];
+        delete baseMatch.$or;
+      } else {
+        baseMatch.$or = searchOr;
+      }
     }
 
-    const totalProducts = await Product.countDocuments(filter);
-    const totalPages = Math.max(Math.ceil(totalProducts / limit), 1);
+    const attrEntries = Object.entries(parsedAttributes);
+    if (attrEntries.length > 0) {
+      const attrConditions = attrEntries.map(([attrName, values]) => ({
+        variantOptions: {
+          $elemMatch: {
+            name: attrName,
+            $or: [
+              { values: { $in: values } },
+              { "terms.label": { $in: values } },
+            ],
+          },
+        },
+      }));
+      baseMatch.$and = [
+        ...((baseMatch.$and as unknown[]) || []),
+        ...attrConditions,
+      ];
+    }
+
+    const now = new Date();
+    const saleActiveExpr = {
+      $and: [
+        {
+          $or: [
+            { $eq: [{ $ifNull: ["$saleStartDate", null] }, null] },
+            { $lte: ["$saleStartDate", now] },
+          ],
+        },
+        {
+          $or: [
+            { $eq: [{ $ifNull: ["$saleEndDate", null] }, null] },
+            { $gte: ["$saleEndDate", now] },
+          ],
+        },
+      ],
+    };
+
+    const activeVariantsExpr = {
+      $filter: {
+        input: { $ifNull: ["$variants", []] },
+        as: "v",
+        cond: { $ne: ["$$v.isActive", false] },
+      },
+    };
+
+    const simpleEffectivePriceExpr = {
+      $cond: [
+        {
+          $and: [
+            saleActiveExpr,
+            { $ne: [{ $ifNull: ["$salePrice", null] }, null] },
+            { $lt: ["$salePrice", "$regularPrice"] },
+          ],
+        },
+        "$salePrice",
+        "$regularPrice",
+      ],
+    };
+
+    const computedPriceExpr = {
+      $let: {
+        vars: { activeVars: activeVariantsExpr },
+        in: {
+          $cond: [
+            {
+              $and: [
+                { $eq: ["$hasVariants", true] },
+                { $gt: [{ $size: "$$activeVars" }, 0] },
+              ],
+            },
+            {
+              $min: {
+                $map: {
+                  input: "$$activeVars",
+                  as: "v",
+                  in: {
+                    $cond: [
+                      {
+                        $and: [
+                          saleActiveExpr,
+                          { $ne: [{ $ifNull: ["$$v.salePrice", null] }, null] },
+                          { $lt: ["$$v.salePrice", "$$v.regularPrice"] },
+                        ],
+                      },
+                      "$$v.salePrice",
+                      "$$v.regularPrice",
+                    ],
+                  },
+                },
+              },
+            },
+            simpleEffectivePriceExpr,
+          ],
+        },
+      },
+    };
+
+    const isInStockExpr = {
+      $cond: [
+        {
+          $or: [
+            { $eq: ["$trackQuantity", false] },
+            { $eq: ["$allowBackorder", true] },
+          ],
+        },
+        true,
+        {
+          $cond: [
+            { $eq: ["$hasVariants", true] },
+            {
+              $gt: [
+                {
+                  $size: {
+                    $filter: {
+                      input: activeVariantsExpr,
+                      as: "v",
+                      cond: { $gt: [{ $ifNull: ["$$v.stock", 0] }, 0] },
+                    },
+                  },
+                },
+                0,
+              ],
+            },
+            { $gt: [{ $ifNull: ["$stock", 0] }, 0] },
+          ],
+        },
+      ],
+    };
+
+    const computedMatch: Record<string, unknown> = {};
+    if (
+      (minPriceRaw !== undefined && !Number.isNaN(minPriceRaw)) ||
+      (maxPriceRaw !== undefined && !Number.isNaN(maxPriceRaw))
+    ) {
+      const priceCond: Record<string, number> = {};
+      if (minPriceRaw !== undefined && !Number.isNaN(minPriceRaw)) {
+        priceCond.$gte = minPriceRaw;
+      }
+      if (maxPriceRaw !== undefined && !Number.isNaN(maxPriceRaw)) {
+        priceCond.$lte = maxPriceRaw;
+      }
+      computedMatch.computedPrice = priceCond;
+    }
+
+    if (availabilityParam) {
+      const availValues = availabilityParam
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+      const wantsIn = availValues.includes("in_stock");
+      const wantsOut = availValues.includes("out_of_stock");
+      if (wantsIn && !wantsOut) {
+        computedMatch.isInStock = true;
+      } else if (wantsOut && !wantsIn) {
+        computedMatch.isInStock = false;
+      }
+    }
+
+    let sortStage: Record<string, 1 | -1> = { createdAt: -1 };
+    if (sortParam === "price_asc") {
+      sortStage = { computedPrice: 1, createdAt: -1 };
+    } else if (sortParam === "price_desc") {
+      sortStage = { computedPrice: -1, createdAt: -1 };
+    } else if (sortParam === "title_asc") {
+      sortStage = { title: 1, createdAt: -1 };
+    }
+
     const skip = (page - 1) * limit;
 
-    const rawProducts = await Product.find(filter)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .populate<{
-        categoryId?: { _id: mongoose.Types.ObjectId; slug?: string } | null;
-      }>("categoryId", "slug")
-      .lean();
+    const [facetAgg, mainAgg] = await Promise.all([
+      Product.aggregate([
+        { $match: facetsMatch },
+        { $addFields: { computedPrice: computedPriceExpr } },
+        { $group: { _id: null, maxPrice: { $max: "$computedPrice" } } },
+      ]),
+      Product.aggregate([
+        { $match: baseMatch },
+        {
+          $addFields: {
+            computedPrice: computedPriceExpr,
+            isInStock: isInStockExpr,
+          },
+        },
+        ...(Object.keys(computedMatch).length > 0
+          ? [{ $match: computedMatch }]
+          : []),
+        {
+          $facet: {
+            totalCount: [{ $count: "count" }],
+            items: [
+              { $sort: sortStage },
+              { $skip: skip },
+              { $limit: limit },
+              {
+                $lookup: {
+                  from: "categories",
+                  localField: "categoryId",
+                  foreignField: "_id",
+                  as: "_categoryDoc",
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
 
-    const products = rawProducts.map((product) => {
-      const populatedCat =
-        product.categoryId &&
-        typeof product.categoryId === "object" &&
-        "slug" in product.categoryId
-          ? product.categoryId
-          : null;
+    const maxPrice = Math.ceil(Number(facetAgg?.[0]?.maxPrice ?? 0));
+    const totalProducts = Number(mainAgg?.[0]?.totalCount?.[0]?.count ?? 0);
+    const totalPages = Math.max(Math.ceil(totalProducts / limit), 1);
+    const rawProducts = mainAgg?.[0]?.items ?? [];
+
+    const products = rawProducts.map((product: any) => {
+      const catDoc = Array.isArray(product._categoryDoc)
+        ? product._categoryDoc[0]
+        : null;
+      const { _categoryDoc, computedPrice, isInStock, ...rest } = product;
 
       return {
-        ...product,
-        categoryId: populatedCat
-          ? String(populatedCat._id)
-          : product.categoryId,
-        categorySlug: populatedCat?.slug ?? "",
+        ...rest,
+        categoryId: catDoc?._id ? String(catDoc._id) : product.categoryId,
+        categorySlug: catDoc?.slug ?? "",
       };
     });
 
@@ -293,6 +615,9 @@ export const getAllProducts = async (
         to: Math.min(skip + limit, totalProducts),
         hasNextPage: page < totalPages,
         hasPrevPage: page > 1,
+      },
+      facets: {
+        maxPrice,
       },
     });
   } catch (error) {
