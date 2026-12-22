@@ -1,6 +1,11 @@
 import { Router } from "express";
 import {
+  adminCreateOrder,
+  adminUpdateOrder,
+  bulkDeleteOrders,
+  bulkUpdateOrders,
   createOrder,
+  deleteOrder,
   getAllOrders,
   getMyOrders,
   getOrderById,
@@ -16,6 +21,13 @@ const orderRouter = Router();
 
 orderRouter.post("/", optionalAuth, createOrder);
 
+orderRouter.post(
+  "/admin",
+  requireAuth,
+  requireRole("admin", "member"),
+  adminCreateOrder,
+);
+
 orderRouter.get(
   "/my-orders",
   requireAuth,
@@ -30,6 +42,20 @@ orderRouter.get(
   getAllOrders,
 );
 
+orderRouter.patch(
+  "/bulk/status",
+  requireAuth,
+  requireRole("admin", "member"),
+  bulkUpdateOrders,
+);
+
+orderRouter.post(
+  "/bulk/delete",
+  requireAuth,
+  requireRole("admin", "member"),
+  bulkDeleteOrders,
+);
+
 orderRouter.get(
   "/:id",
   requireAuth,
@@ -42,6 +68,20 @@ orderRouter.patch(
   requireAuth,
   requireRole("admin", "member"),
   updateOrderStatus,
+);
+
+orderRouter.patch(
+  "/:id",
+  requireAuth,
+  requireRole("admin", "member"),
+  adminUpdateOrder,
+);
+
+orderRouter.delete(
+  "/:id",
+  requireAuth,
+  requireRole("admin", "member"),
+  deleteOrder,
 );
 
 export default orderRouter;

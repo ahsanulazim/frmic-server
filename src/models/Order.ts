@@ -42,7 +42,7 @@ const orderSchema = new Schema(
     customer: {
       fullName: { type: String, required: true, trim: true },
       companyName: { type: String, trim: true, default: "" },
-      email: { type: String, required: true, trim: true, lowercase: true },
+      email: { type: String, trim: true, lowercase: true, default: "" },
       phone: { type: String, required: true, trim: true },
     },
     shippingAddress: { type: orderAddressSchema, required: true },
