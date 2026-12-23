@@ -24,6 +24,24 @@ export const getCloudinarySignature = async (req, res, next) => {
         next(error);
     }
 };
+export const getAvatarCloudinarySignature = async (_req, res, next) => {
+    try {
+        const cloudinary = getCloudinary();
+        const folder = "frmic/avatars";
+        const timestamp = Math.round(Date.now() / 1000);
+        const signature = cloudinary.utils.api_sign_request({ timestamp, folder }, process.env.CLOUDINARY_API_SECRET);
+        res.status(200).json({
+            signature,
+            timestamp,
+            folder,
+            cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+            apiKey: process.env.CLOUDINARY_API_KEY,
+        });
+    }
+    catch (error) {
+        next(error);
+    }
+};
 export const deleteCloudinaryImage = async (req, res, next) => {
     try {
         const publicId = typeof req.body?.publicId === "string" ? req.body.publicId.trim() : "";

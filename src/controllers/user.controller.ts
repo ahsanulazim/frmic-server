@@ -79,6 +79,27 @@ export const getMe = async (
       return;
     }
 
+    const tokenEmail = req.user?.email?.toLowerCase().trim();
+    const tokenVerified = Boolean(req.user?.email_verified);
+    let dirty = false;
+
+    if (tokenEmail && tokenEmail !== user.email) {
+      user.email = tokenEmail;
+      dirty = true;
+    }
+    if (tokenVerified !== user.emailVerified) {
+      user.emailVerified = tokenVerified;
+      dirty = true;
+    }
+
+    if (dirty) {
+      try {
+        await user.save();
+      } catch {
+        // Ignore sync errors on read (e.g. transient duplicate email)
+      }
+    }
+
     res.status(200).json({ user });
   } catch (error) {
     next(error);
@@ -342,6 +363,282 @@ export const deleteUser = async (
 
     res.status(200).json({ message: "User deleted successfully" });
   } catch (error) {
+    next(error);
+  }
+};
+
+interface SavedAddressInput {
+  fullName?: string;
+  companyName?: string;
+  country?: string;
+  address?: string;
+  district?: string;
+  thana?: string;
+  phone?: string;
+  email?: string;
+}
+
+const validateAddressPayload = (body: SavedAddressInput) => {
+  const fullName = (body.fullName ?? "").trim();
+  const companyName = (body.companyName ?? "").trim();
+  const country = (body.country ?? "Bangladesh").trim() || "Bangladesh";
+  const address = (body.address ?? "").trim();
+  const district = (body.district ?? "").trim();
+  const thana = (body.thana ?? "").trim();
+  const phone = (body.phone ?? "").trim();
+  const email = (body.email ?? "").trim().toLowerCase();
+
+  if (!fullName || !address || !district || !phone || !email) {
+    return { error: "Full name, address, district, phone, and email are required." };
+  }
+
+  return {
+    data: {
+      fullName,
+      companyName,
+      country,
+      address,
+      district,
+      thana,
+      phone,
+      email,
+    },
+  };
+};
+
+export const getMyAddresses = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid }).select("savedAddresses");
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    res.status(200).json({ addresses: user.savedAddresses ?? [] });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const addMyAddress = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const parsed = validateAddressPayload((req.body ?? {}) as SavedAddressInput);
+    if ("error" in parsed) {
+      res.status(400).json({ message: parsed.error });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    user.savedAddresses.push(parsed.data);
+    await user.save();
+
+    const added = user.savedAddresses[user.savedAddresses.length - 1];
+    res.status(201).json({ addresses: user.savedAddresses, address: added });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMyAddress = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const addressId = req.params.addressId;
+    if (typeof addressId !== "string" || !mongoose.Types.ObjectId.isValid(addressId)) {
+      res.status(400).json({ message: "Invalid address ID" });
+      return;
+    }
+
+    const parsed = validateAddressPayload((req.body ?? {}) as SavedAddressInput);
+    if ("error" in parsed) {
+      res.status(400).json({ message: parsed.error });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    const target = user.savedAddresses.id(addressId);
+    if (!target) {
+      res.status(404).json({ message: "Address not found" });
+      return;
+    }
+
+    target.set(parsed.data);
+    await user.save();
+
+    res.status(200).json({ addresses: user.savedAddresses, address: target });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteMyAddress = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const addressId = req.params.addressId;
+    if (typeof addressId !== "string" || !mongoose.Types.ObjectId.isValid(addressId)) {
+      res.status(400).json({ message: "Invalid address ID" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    const target = user.savedAddresses.id(addressId);
+    if (!target) {
+      res.status(404).json({ message: "Address not found" });
+      return;
+    }
+
+    target.deleteOne();
+    await user.save();
+
+    res.status(200).json({ addresses: user.savedAddresses });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMe = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    const { name, phone, avatar, avatarPublicId } = req.body as {
+      name?: string;
+      phone?: string;
+      avatar?: string;
+      avatarPublicId?: string;
+    };
+
+    if (name !== undefined) {
+      const trimmedName = String(name).trim();
+      if (trimmedName.length < 2 || trimmedName.length > 120) {
+        res
+          .status(400)
+          .json({ message: "Full name must be between 2 and 120 characters." });
+        return;
+      }
+      user.name = trimmedName;
+    }
+
+    if (phone !== undefined) {
+      const trimmedPhone = String(phone).trim();
+      if (trimmedPhone === "") {
+        user.phone = undefined;
+      } else {
+        if (
+          trimmedPhone.length < 10 ||
+          trimmedPhone.length > 20 ||
+          !/^[+\d\s()-]+$/.test(trimmedPhone)
+        ) {
+          res
+            .status(400)
+            .json({ message: "Please enter a valid phone number." });
+          return;
+        }
+        user.phone = trimmedPhone;
+      }
+    }
+
+    if (avatar !== undefined) {
+      const trimmedAvatar = String(avatar).trim();
+      if (trimmedAvatar && !/^https:\/\/.+/i.test(trimmedAvatar)) {
+        res.status(400).json({ message: "Invalid avatar URL." });
+        return;
+      }
+      user.avatar = trimmedAvatar;
+    }
+
+    if (avatarPublicId !== undefined) {
+      user.avatarPublicId = String(avatarPublicId).trim();
+    }
+
+    await user.save();
+
+    // Best-effort sync to Firebase Auth profile
+    try {
+      const updates: { displayName?: string; photoURL?: string | null } = {};
+      if (name !== undefined) updates.displayName = user.name;
+      if (avatar !== undefined) updates.photoURL = user.avatar || null;
+      if (Object.keys(updates).length > 0) {
+        await getAdminAuth().updateUser(firebaseUid, updates);
+      }
+    } catch {
+      // Non-fatal if Firebase Auth update fails
+    }
+
+    const sanitized = await User.findById(user._id).select("-firebaseUid");
+    res.status(200).json({ message: "Profile updated", user: sanitized });
+  } catch (error: any) {
+    if (error?.code === 11000 && error?.keyPattern?.phone) {
+      res.status(409).json({
+        message: "This phone number is already associated with another account.",
+      });
+      return;
+    }
     next(error);
   }
 };

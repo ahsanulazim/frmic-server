@@ -1,11 +1,18 @@
 import { Router } from "express";
 import {
   deleteCloudinaryImage,
+  getAvatarCloudinarySignature,
   getCloudinarySignature,
 } from "../controllers/upload.controller.ts";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.ts";
 
 const uploadRouter = Router();
+
+uploadRouter.post(
+  "/avatar-signature",
+  requireAuth,
+  getAvatarCloudinarySignature,
+);
 
 uploadRouter.post(
   "/cloudinary-signature",
