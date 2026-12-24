@@ -7,7 +7,7 @@ const MONGODB_URI = `mongodb+srv://${mongodb_user}:${mongodb_key}@frmic.nxn7sk5.
 export const connectToDB = async () => {
     try {
         mongoose.connection.on("connected", () => console.log("Database Connected"));
-        await mongoose.connect(MONGODB_URI, { family: 4 });
+        await mongoose.connect(MONGODB_URI);
     }
     catch (error) {
         console.log(error.message);
