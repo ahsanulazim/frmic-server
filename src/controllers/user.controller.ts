@@ -642,3 +642,137 @@ export const updateMe = async (
     next(error);
   }
 };
+
+const MAX_RECENT_SEARCHES = 8;
+
+export const getMyRecentSearches = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid })
+      .select("recentSearches")
+      .lean();
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    res.status(200).json({ recentSearches: user.recentSearches ?? [] });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const addMyRecentSearch = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const rawQuery = typeof req.body?.query === "string" ? req.body.query : "";
+    const query = rawQuery.trim().slice(0, 120);
+    if (!query) {
+      res.status(400).json({ message: "Search query is required" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    const normalized = query.toLowerCase();
+    const filtered = (user.recentSearches ?? []).filter(
+      (item) => item.toLowerCase() !== normalized,
+    );
+    user.recentSearches = [query, ...filtered].slice(0, MAX_RECENT_SEARCHES);
+    await user.save();
+
+    res.status(200).json({ recentSearches: user.recentSearches });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteMyRecentSearch = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const rawQuery =
+      typeof req.query.query === "string"
+        ? req.query.query
+        : typeof req.body?.query === "string"
+          ? req.body.query
+          : "";
+    const normalized = rawQuery.trim().toLowerCase();
+    if (!normalized) {
+      res.status(400).json({ message: "Search query is required" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    user.recentSearches = (user.recentSearches ?? []).filter(
+      (item) => item.toLowerCase() !== normalized,
+    );
+    await user.save();
+
+    res.status(200).json({ recentSearches: user.recentSearches });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const clearMyRecentSearches = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const firebaseUid = req.user?.uid;
+    if (!firebaseUid) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    const user = await User.findOne({ firebaseUid });
+    if (!user) {
+      res.status(404).json({ message: "User not found" });
+      return;
+    }
+
+    user.recentSearches = [];
+    await user.save();
+
+    res.status(200).json({ recentSearches: [] });
+  } catch (error) {
+    next(error);
+  }
+};

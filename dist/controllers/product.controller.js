@@ -1,6 +1,8 @@
+import Fuse from "fuse.js";
 import mongoose from "mongoose";
 import { Category } from "../models/Category.js";
 import { Product } from "../models/Product.js";
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const resolveCategoryFields = async (payload) => {
     let category = typeof payload.category === "string" ? payload.category.trim() : "";
     let categoryId = typeof payload.categoryId === "string" &&
@@ -292,26 +294,6 @@ export const getAllProducts = async (req, res, next) => {
                 }
             }
         }
-        if (search) {
-            const searchOr = [
-                { title: { $regex: search, $options: "i" } },
-                { slug: { $regex: search, $options: "i" } },
-                { sku: { $regex: search, $options: "i" } },
-                { category: { $regex: search, $options: "i" } },
-                { tags: { $regex: search, $options: "i" } },
-            ];
-            if (baseMatch.$or) {
-                baseMatch.$and = [
-                    ...(baseMatch.$and || []),
-                    { $or: baseMatch.$or },
-                    { $or: searchOr },
-                ];
-                delete baseMatch.$or;
-            }
-            else {
-                baseMatch.$or = searchOr;
-            }
-        }
         const attrEntries = Object.entries(parsedAttributes);
         if (attrEntries.length > 0) {
             const attrConditions = attrEntries.map(([attrName, values]) => ({
@@ -329,6 +311,31 @@ export const getAllProducts = async (req, res, next) => {
                 ...(baseMatch.$and || []),
                 ...attrConditions,
             ];
+        }
+        const baseMatchWithoutSearch = {
+            ...baseMatch,
+            ...(Array.isArray(baseMatch.$and) ? { $and: [...baseMatch.$and] } : {}),
+        };
+        if (search) {
+            const escapedSearch = escapeRegex(search);
+            const searchOr = [
+                { title: { $regex: escapedSearch, $options: "i" } },
+                { slug: { $regex: escapedSearch, $options: "i" } },
+                { sku: { $regex: escapedSearch, $options: "i" } },
+                { category: { $regex: escapedSearch, $options: "i" } },
+                { tags: { $regex: escapedSearch, $options: "i" } },
+            ];
+            if (baseMatch.$or) {
+                baseMatch.$and = [
+                    ...(baseMatch.$and || []),
+                    { $or: baseMatch.$or },
+                    { $or: searchOr },
+                ];
+                delete baseMatch.$or;
+            }
+            else {
+                baseMatch.$or = searchOr;
+            }
         }
         const now = new Date();
         const saleActiveExpr = {
@@ -510,9 +517,48 @@ export const getAllProducts = async (req, res, next) => {
             ]),
         ]);
         const maxPrice = Math.ceil(Number(facetAgg?.[0]?.maxPrice ?? 0));
-        const totalProducts = Number(mainAgg?.[0]?.totalCount?.[0]?.count ?? 0);
+        let totalProducts = Number(mainAgg?.[0]?.totalCount?.[0]?.count ?? 0);
+        let rawProducts = mainAgg?.[0]?.items ?? [];
+        // Fuzzy fallback via Fuse.js when strict regex search yields no results
+        if (search && totalProducts === 0) {
+            const candidates = await Product.aggregate([
+                { $match: baseMatchWithoutSearch },
+                {
+                    $addFields: {
+                        computedPrice: computedPriceExpr,
+                        isInStock: isInStockExpr,
+                    },
+                },
+                ...(Object.keys(computedMatch).length > 0
+                    ? [{ $match: computedMatch }]
+                    : []),
+                {
+                    $lookup: {
+                        from: "categories",
+                        localField: "categoryId",
+                        foreignField: "_id",
+                        as: "_categoryDoc",
+                    },
+                },
+                { $limit: 500 },
+            ]);
+            const fuse = new Fuse(candidates, {
+                keys: [
+                    { name: "title", weight: 0.45 },
+                    { name: "tags", weight: 0.25 },
+                    { name: "category", weight: 0.15 },
+                    { name: "sku", weight: 0.1 },
+                    { name: "slug", weight: 0.05 },
+                ],
+                threshold: 0.4,
+                ignoreLocation: true,
+                minMatchCharLength: 2,
+            });
+            const fuzzyMatches = fuse.search(search).map((result) => result.item);
+            totalProducts = fuzzyMatches.length;
+            rawProducts = fuzzyMatches.slice(skip, skip + limit);
+        }
         const totalPages = Math.max(Math.ceil(totalProducts / limit), 1);
-        const rawProducts = mainAgg?.[0]?.items ?? [];
         const products = rawProducts.map((product) => {
             const catDoc = Array.isArray(product._categoryDoc)
                 ? product._categoryDoc[0]

@@ -43,6 +43,7 @@ const userSchema = new Schema(
     avatar: { type: String, trim: true, default: "" },
     avatarPublicId: { type: String, trim: true, default: "" },
     savedAddresses: { type: [savedAddressSchema], default: [] },
+    recentSearches: { type: [String], default: [] },
   },
   { timestamps: true },
 );

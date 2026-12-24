@@ -37,6 +37,7 @@ const userSchema = new Schema({
     avatar: { type: String, trim: true, default: "" },
     avatarPublicId: { type: String, trim: true, default: "" },
     savedAddresses: { type: [savedAddressSchema], default: [] },
+    recentSearches: { type: [String], default: [] },
 }, { timestamps: true });
 export const User = mongoose.model("User", userSchema);
 // Ensure existing non-sparse `phone_1` index in MongoDB is replaced with sparse unique index
