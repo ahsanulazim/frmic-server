@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { Order } from "../models/Order.js";
 import { Product } from "../models/Product.js";
+import { calculateOrderShippingFee, } from "../lib/shipping.js";
 const generateOrderNumber = () => {
     const now = new Date();
     const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
@@ -30,6 +31,7 @@ const resolveVerifiedOrderItems = async (items, options) => {
     let subtotal = 0;
     let totalItems = 0;
     const verifiedItems = [];
+    const shippingItems = [];
     for (const item of items) {
         const quantity = Number(item.quantity);
         if (!Number.isInteger(quantity) || quantity < 1) {
@@ -94,17 +96,20 @@ const resolveVerifiedOrderItems = async (items, options) => {
             unitPrice,
             lineTotal,
         });
+        shippingItems.push({
+            quantity,
+            freeShipping: Boolean(product.freeShipping),
+            weightGrams: typeof product.weightGrams === "number" ? product.weightGrams : 0,
+        });
     }
-    return { verifiedItems, subtotal, totalItems };
+    return { verifiedItems, shippingItems, subtotal, totalItems };
 };
 export const createOrder = async (req, res, next) => {
     try {
         const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", } = req.body;
-        if (!customer?.fullName?.trim() ||
-            !customer?.email?.trim() ||
-            !customer?.phone?.trim()) {
+        if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
             res.status(400).json({
-                message: "Full name, email, and phone are required.",
+                message: "Full name and phone are required.",
             });
             return;
         }
@@ -133,9 +138,11 @@ export const createOrder = async (req, res, next) => {
             return;
         }
         try {
-            const { verifiedItems, subtotal, totalItems } = await resolveVerifiedOrderItems(items);
-            // Shipping fee placeholder until courier aggregator API is integrated
-            const shippingFee = 0;
+            const { verifiedItems, shippingItems, subtotal, totalItems } = await resolveVerifiedOrderItems(items);
+            const { shippingFee } = await calculateOrderShippingFee({
+                district: shippingAddress.district.trim(),
+                items: shippingItems,
+            });
             const taxes = 0;
             const couponDiscount = 0;
             const total = Math.max(0, subtotal + shippingFee + taxes - couponDiscount);
@@ -159,7 +166,7 @@ export const createOrder = async (req, res, next) => {
                 customer: {
                     fullName: customer.fullName.trim(),
                     companyName: customer.companyName?.trim() || "",
-                    email: customer.email.trim().toLowerCase(),
+                    email: customer.email?.trim().toLowerCase() || "",
                     phone: customer.phone.trim(),
                 },
                 shippingAddress: normalizedShipping,

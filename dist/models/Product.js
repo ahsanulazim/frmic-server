@@ -29,7 +29,7 @@ const productVariantSchema = new Schema({
     regularPrice: { type: Number, required: true, min: 0 },
     salePrice: { type: Number, min: 0, default: undefined },
     costPrice: { type: Number, min: 0, default: undefined },
-    stock: { type: Number, required: true, min: 0, default: 0 },
+    stock: { type: Number, min: 0, default: undefined },
     image: { type: String, trim: true, default: undefined },
     weightGrams: { type: Number, min: 0, default: undefined },
     dimensions: {
@@ -119,6 +119,9 @@ const productSchema = new Schema({
     },
     collections: { type: [String], default: [] },
     tags: { type: [String], default: [] },
+    // Reviews Summary
+    averageRating: { type: Number, default: 0, min: 0, max: 5 },
+    reviewCount: { type: Number, default: 0, min: 0 },
     // SEO
     seo: {
         metaTitle: { type: String, trim: true, default: "" },

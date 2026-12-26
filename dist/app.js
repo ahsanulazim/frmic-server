@@ -11,6 +11,8 @@ import attributeRouter from "./routes/attribute.route.js";
 import categoryRouter from "./routes/category.route.js";
 import orderRouter from "./routes/order.route.js";
 import courierRouter from "./routes/courier.route.js";
+import shippingRouter from "./routes/shipping.route.js";
+import reviewRouter from "./routes/review.route.js";
 import { handleSteadfastWebhook } from "./controllers/courier.controller.js";
 configDotenv();
 const app = express();
@@ -43,6 +45,8 @@ app.use("/api/attributes", attributeRouter);
 app.use("/api/categories", categoryRouter);
 app.use("/api/orders", orderRouter);
 app.use("/api/courier", courierRouter);
+app.use("/api/shipping", shippingRouter);
+app.use("/api/reviews", reviewRouter);
 //error handler
 app.use((error, _req, res, _next) => {
     console.log(error.message);
