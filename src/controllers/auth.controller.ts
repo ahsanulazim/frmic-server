@@ -6,10 +6,12 @@ const FIVE_DAYS = 60 * 60 * 24 * 5 * 1000;
 
 const getCookieOptions = (): CookieOptions => {
   const isProd = process.env.NODE_ENV === "production";
+  const domain = process.env.COOKIE_DOMAIN || (isProd ? ".studiojonaki.com" : undefined);
   return {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
+    ...(domain ? { domain } : {}),
     path: "/",
   };
 };
