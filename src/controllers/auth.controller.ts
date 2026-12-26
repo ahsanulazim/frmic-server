@@ -4,12 +4,15 @@ import { getAdminAuth } from "../lib/firebaseAdmin.ts";
 const SESSION_COOKIE_NAME = "session";
 const FIVE_DAYS = 60 * 60 * 24 * 5 * 1000;
 
-const getCookieOptions = (): CookieOptions => ({
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
-  path: "/",
-});
+const getCookieOptions = (): CookieOptions => {
+  const isProd = process.env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
+    path: "/",
+  };
+};
 
 export const createSession = async (req: Request, res: Response) => {
   try {

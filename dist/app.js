@@ -17,6 +17,7 @@ const app = express();
 // middleware
 app.use(cors({
     origin: [
+        "http://localhost:3000",
         "https://frmic.studiojonaki.com",
         "https://www.frmic-server.studiojonaki.com",
         "https://frmic-frontend.vercel.app",
