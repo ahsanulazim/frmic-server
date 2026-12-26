@@ -16,6 +16,8 @@ import attributeRouter from "./routes/attribute.route.ts";
 import categoryRouter from "./routes/category.route.ts";
 import orderRouter from "./routes/order.route.ts";
 import courierRouter from "./routes/courier.route.ts";
+import shippingRouter from "./routes/shipping.route.ts";
+import reviewRouter from "./routes/review.route.ts";
 import { handleSteadfastWebhook } from "./controllers/courier.controller.ts";
 configDotenv();
 
@@ -61,6 +63,8 @@ app.use("/api/attributes", attributeRouter);
 app.use("/api/categories", categoryRouter);
 app.use("/api/orders", orderRouter);
 app.use("/api/courier", courierRouter);
+app.use("/api/shipping", shippingRouter);
+app.use("/api/reviews", reviewRouter);
 
 //error handler
 

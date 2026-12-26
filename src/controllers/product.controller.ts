@@ -505,7 +505,12 @@ export const getAllProducts = async (
                     $filter: {
                       input: activeVariantsExpr,
                       as: "v",
-                      cond: { $gt: [{ $ifNull: ["$$v.stock", 0] }, 0] },
+                      cond: {
+                        $or: [
+                          { $eq: [{ $ifNull: ["$$v.stock", null] }, null] },
+                          { $gt: ["$$v.stock", 0] },
+                        ],
+                      },
                     },
                   },
                 },

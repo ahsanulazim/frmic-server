@@ -4,6 +4,10 @@ import mongoose from "mongoose";
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.ts";
 import { Order } from "../models/Order.ts";
 import { Product } from "../models/Product.ts";
+import {
+  calculateOrderShippingFee,
+  type ShippingCalculableItem,
+} from "../lib/shipping.ts";
 
 interface IncomingOrderItem {
   productId: string;
@@ -40,6 +44,7 @@ interface ResolvedOrderItemsResult {
     unitPrice: number;
     lineTotal: number;
   }>;
+  shippingItems: ShippingCalculableItem[];
   subtotal: number;
   totalItems: number;
 }
@@ -78,6 +83,7 @@ const resolveVerifiedOrderItems = async (
   let subtotal = 0;
   let totalItems = 0;
   const verifiedItems: ResolvedOrderItemsResult["verifiedItems"] = [];
+  const shippingItems: ShippingCalculableItem[] = [];
 
   for (const item of items) {
     const quantity = Number(item.quantity);
@@ -170,9 +176,16 @@ const resolveVerifiedOrderItems = async (
       unitPrice,
       lineTotal,
     });
+
+    shippingItems.push({
+      quantity,
+      freeShipping: Boolean(product.freeShipping),
+      weightGrams:
+        typeof product.weightGrams === "number" ? product.weightGrams : 0,
+    });
   }
 
-  return { verifiedItems, subtotal, totalItems };
+  return { verifiedItems, shippingItems, subtotal, totalItems };
 };
 
 export const createOrder = async (
@@ -202,13 +215,9 @@ export const createOrder = async (
       paymentMethod?: string;
     };
 
-    if (
-      !customer?.fullName?.trim() ||
-      !customer?.email?.trim() ||
-      !customer?.phone?.trim()
-    ) {
+    if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
       res.status(400).json({
-        message: "Full name, email, and phone are required.",
+        message: "Full name and phone are required.",
       });
       return;
     }
@@ -246,11 +255,13 @@ export const createOrder = async (
     }
 
     try {
-      const { verifiedItems, subtotal, totalItems } =
+      const { verifiedItems, shippingItems, subtotal, totalItems } =
         await resolveVerifiedOrderItems(items);
 
-      // Shipping fee placeholder until courier aggregator API is integrated
-      const shippingFee = 0;
+      const { shippingFee } = await calculateOrderShippingFee({
+        district: shippingAddress.district.trim(),
+        items: shippingItems,
+      });
       const taxes = 0;
       const couponDiscount = 0;
       const total = Math.max(
@@ -282,7 +293,7 @@ export const createOrder = async (
         customer: {
           fullName: customer.fullName.trim(),
           companyName: customer.companyName?.trim() || "",
-          email: customer.email.trim().toLowerCase(),
+          email: customer.email?.trim().toLowerCase() || "",
           phone: customer.phone.trim(),
         },
         shippingAddress: normalizedShipping,

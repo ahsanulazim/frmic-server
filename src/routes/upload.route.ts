@@ -3,6 +3,7 @@ import {
   deleteCloudinaryImage,
   getAvatarCloudinarySignature,
   getCloudinarySignature,
+  getReviewCloudinarySignature,
 } from "../controllers/upload.controller.ts";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.ts";
 
@@ -12,6 +13,12 @@ uploadRouter.post(
   "/avatar-signature",
   requireAuth,
   getAvatarCloudinarySignature,
+);
+
+uploadRouter.post(
+  "/review-signature",
+  requireAuth,
+  getReviewCloudinarySignature,
 );
 
 uploadRouter.post(
