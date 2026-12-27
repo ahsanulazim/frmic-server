@@ -8,6 +8,10 @@ import {
   calculateOrderShippingFee,
   type ShippingCalculableItem,
 } from "../lib/shipping.ts";
+import {
+  extractRequestMetaContext,
+  sendMetaCapiEvent,
+} from "../lib/metaCapi.ts";
 
 interface IncomingOrderItem {
   productId: string;
@@ -201,6 +205,7 @@ export const createOrder = async (
       deliveryAddressType = "same",
       items,
       paymentMethod = "cash_on_delivery",
+      metaTracking,
     } = req.body as {
       customer?: {
         fullName?: string;
@@ -213,6 +218,12 @@ export const createOrder = async (
       deliveryAddressType?: "same" | "different";
       items?: IncomingOrderItem[];
       paymentMethod?: string;
+      metaTracking?: {
+        eventId?: string;
+        fbp?: string;
+        fbc?: string;
+        eventSourceUrl?: string;
+      };
     };
 
     if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
@@ -311,9 +322,50 @@ export const createOrder = async (
         total,
       });
 
+      const metaContext = extractRequestMetaContext(req, metaTracking);
+      const purchaseEventId =
+        metaContext.eventId || `purchase_${order.orderNumber}`;
+
+      void sendMetaCapiEvent({
+        eventName: "Purchase",
+        eventId: purchaseEventId,
+        eventSourceUrl: metaContext.eventSourceUrl,
+        actionSource: "website",
+        userData: {
+          fullName: order.customer?.fullName || customer.fullName.trim(),
+          email:
+            order.customer?.email ||
+            customer.email?.trim().toLowerCase() ||
+            undefined,
+          phone: order.customer?.phone || customer.phone.trim(),
+          city: normalizedShipping.district,
+          state: normalizedShipping.thana || undefined,
+          country: normalizedShipping.country,
+          externalId: req.dbUser?._id ? String(req.dbUser._id) : undefined,
+          fbp: metaContext.fbp,
+          fbc: metaContext.fbc,
+          clientIpAddress: metaContext.clientIpAddress,
+          clientUserAgent: metaContext.clientUserAgent,
+        },
+        customData: {
+          currency: "BDT",
+          value: order.total,
+          content_type: "product",
+          order_id: order.orderNumber,
+          num_items: order.totalItems,
+          content_ids: order.items.map((item) => String(item.productId)),
+          contents: order.items.map((item) => ({
+            id: String(item.productId),
+            quantity: item.quantity,
+            item_price: item.unitPrice,
+          })),
+        },
+      });
+
       res.status(201).json({
         message: "Order placed successfully.",
         order,
+        metaEventId: purchaseEventId,
       });
     } catch (err) {
       if (err instanceof OrderValidationError) {

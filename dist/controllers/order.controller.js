@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { Order } from "../models/Order.js";
 import { Product } from "../models/Product.js";
 import { calculateOrderShippingFee, } from "../lib/shipping.js";
+import { extractRequestMetaContext, sendMetaCapiEvent, } from "../lib/metaCapi.js";
 const generateOrderNumber = () => {
     const now = new Date();
     const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
@@ -106,7 +107,7 @@ const resolveVerifiedOrderItems = async (items, options) => {
 };
 export const createOrder = async (req, res, next) => {
     try {
-        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", } = req.body;
+        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", metaTracking, } = req.body;
         if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
             res.status(400).json({
                 message: "Full name and phone are required.",
@@ -183,9 +184,46 @@ export const createOrder = async (req, res, next) => {
                 couponDiscount,
                 total,
             });
+            const metaContext = extractRequestMetaContext(req, metaTracking);
+            const purchaseEventId = metaContext.eventId || `purchase_${order.orderNumber}`;
+            void sendMetaCapiEvent({
+                eventName: "Purchase",
+                eventId: purchaseEventId,
+                eventSourceUrl: metaContext.eventSourceUrl,
+                actionSource: "website",
+                userData: {
+                    fullName: order.customer?.fullName || customer.fullName.trim(),
+                    email: order.customer?.email ||
+                        customer.email?.trim().toLowerCase() ||
+                        undefined,
+                    phone: order.customer?.phone || customer.phone.trim(),
+                    city: normalizedShipping.district,
+                    state: normalizedShipping.thana || undefined,
+                    country: normalizedShipping.country,
+                    externalId: req.dbUser?._id ? String(req.dbUser._id) : undefined,
+                    fbp: metaContext.fbp,
+                    fbc: metaContext.fbc,
+                    clientIpAddress: metaContext.clientIpAddress,
+                    clientUserAgent: metaContext.clientUserAgent,
+                },
+                customData: {
+                    currency: "BDT",
+                    value: order.total,
+                    content_type: "product",
+                    order_id: order.orderNumber,
+                    num_items: order.totalItems,
+                    content_ids: order.items.map((item) => String(item.productId)),
+                    contents: order.items.map((item) => ({
+                        id: String(item.productId),
+                        quantity: item.quantity,
+                        item_price: item.unitPrice,
+                    })),
+                },
+            });
             res.status(201).json({
                 message: "Order placed successfully.",
                 order,
+                metaEventId: purchaseEventId,
             });
         }
         catch (err) {

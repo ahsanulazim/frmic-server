@@ -21,6 +21,8 @@ import reviewRouter from "./routes/review.route.ts";
 import blogCategoryRouter from "./routes/blogCategory.route.ts";
 import blogRouter from "./routes/blog.route.ts";
 import aiRouter from "./routes/ai.route.ts";
+import contactRouter from "./routes/contact.route.ts";
+import metaRouter from "./routes/meta.route.ts";
 import { handleSteadfastWebhook } from "./controllers/courier.controller.ts";
 configDotenv();
 
@@ -71,6 +73,8 @@ app.use("/api/reviews", reviewRouter);
 app.use("/api/blog-categories", blogCategoryRouter);
 app.use("/api/blogs", blogRouter);
 app.use("/api/ai", aiRouter);
+app.use("/api/contact", contactRouter);
+app.use("/api/meta", metaRouter);
 
 //error handler
 
