@@ -1,0 +1,424 @@
+import type { NextFunction, Response } from "express";
+import mongoose from "mongoose";
+import { Blog } from "../models/Blog.ts";
+import { BlogCategory } from "../models/BlogCategory.ts";
+import { getCloudinary } from "../lib/cloudinary.ts";
+import type { AuthenticatedRequest } from "../middlewares/auth.middleware.ts";
+
+const toSlug = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+const generateUniqueSlug = async (
+  baseSlug: string,
+  excludeId?: string,
+): Promise<string> => {
+  const cleanBase = baseSlug || `blog-${Date.now()}`;
+  let candidate = cleanBase;
+  let counter = 1;
+
+  while (true) {
+    const existing = await Blog.findOne({
+      slug: candidate,
+      ...(excludeId ? { _id: { $ne: excludeId } } : {}),
+    })
+      .select("_id")
+      .lean();
+
+    if (!existing) return candidate;
+    candidate = `${cleanBase}-${counter}`;
+    counter += 1;
+  }
+};
+
+const sanitizeHtml = (html: string): string => {
+  return html
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+};
+
+const calculateReadingTime = (html: string): number => {
+  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return 1;
+  const words = text.split(" ").filter(Boolean).length;
+  return Math.max(1, Math.ceil(words / 200));
+};
+
+const normalizeTags = (tags: unknown): string[] => {
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of tags) {
+    if (typeof tag !== "string") continue;
+    const trimmed = tag.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+};
+
+export const getAdminBlogs = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 12));
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const status =
+      typeof req.query.status === "string" ? req.query.status.trim() : "all";
+    const category =
+      typeof req.query.category === "string" ? req.query.category.trim() : "";
+
+    const filter: Record<string, unknown> = {};
+
+    if (status === "draft" || status === "published") {
+      filter.status = status;
+    }
+
+    if (category && mongoose.Types.ObjectId.isValid(category)) {
+      filter.category = new mongoose.Types.ObjectId(category);
+    }
+
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { slug: { $regex: search, $options: "i" } },
+        { excerpt: { $regex: search, $options: "i" } },
+        { tags: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    const skip = (page - 1) * limit;
+
+    const [blogs, total, statusCounts] = await Promise.all([
+      Blog.find(filter)
+        .populate("category", "name slug")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Blog.countDocuments(filter),
+      Blog.aggregate<{ _id: string; count: number }>([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const counts = { all: 0, published: 0, draft: 0 };
+    for (const item of statusCounts) {
+      if (item._id === "published") counts.published = item.count;
+      if (item._id === "draft") counts.draft = item.count;
+      counts.all += item.count;
+    }
+
+    res.status(200).json({
+      blogs,
+      counts,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAdminBlogById = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: "Invalid blog ID" });
+      return;
+    }
+
+    const blog = await Blog.findById(id)
+      .populate("category", "name slug")
+      .lean();
+
+    if (!blog) {
+      res.status(404).json({ message: "Blog not found" });
+      return;
+    }
+
+    res.status(200).json({ blog });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createBlog = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const payload = req.body ?? {};
+    const title = typeof payload.title === "string" ? payload.title.trim() : "";
+
+    if (!title) {
+      res.status(400).json({ message: "Blog title is required" });
+      return;
+    }
+
+    const rawSlug =
+      typeof payload.slug === "string" && payload.slug.trim()
+        ? payload.slug
+        : title;
+    const slug = await generateUniqueSlug(toSlug(rawSlug));
+
+    let categoryId: mongoose.Types.ObjectId | null = null;
+    if (
+      typeof payload.category === "string" &&
+      mongoose.Types.ObjectId.isValid(payload.category)
+    ) {
+      const exists = await BlogCategory.exists({ _id: payload.category });
+      if (!exists) {
+        res.status(400).json({ message: "Selected blog category not found" });
+        return;
+      }
+      categoryId = new mongoose.Types.ObjectId(payload.category);
+    }
+
+    const content =
+      typeof payload.content === "string" ? sanitizeHtml(payload.content) : "";
+    const status = payload.status === "published" ? "published" : "draft";
+    const authorName =
+      typeof payload.authorName === "string" && payload.authorName.trim()
+        ? payload.authorName.trim()
+        : req.dbUser?.name || "Framic Team";
+
+    const blog = await Blog.create({
+      title,
+      slug,
+      excerpt:
+        typeof payload.excerpt === "string" ? payload.excerpt.trim() : "",
+      content,
+      coverImage: {
+        url:
+          typeof payload.coverImage?.url === "string"
+            ? payload.coverImage.url.trim()
+            : "",
+        publicId:
+          typeof payload.coverImage?.publicId === "string"
+            ? payload.coverImage.publicId.trim()
+            : "",
+      },
+      category: categoryId,
+      tags: normalizeTags(payload.tags),
+      status,
+      isFeatured: Boolean(payload.isFeatured),
+      author: {
+        userId: req.dbUser?._id
+          ? new mongoose.Types.ObjectId(req.dbUser._id)
+          : undefined,
+        name: authorName,
+      },
+      readingTime: calculateReadingTime(content),
+      seo: {
+        metaTitle:
+          typeof payload.seo?.metaTitle === "string"
+            ? payload.seo.metaTitle.trim()
+            : "",
+        metaDescription:
+          typeof payload.seo?.metaDescription === "string"
+            ? payload.seo.metaDescription.trim()
+            : "",
+      },
+      publishedAt: status === "published" ? new Date() : null,
+      updatedBy: req.dbUser?._id
+        ? new mongoose.Types.ObjectId(req.dbUser._id)
+        : undefined,
+    });
+
+    const populated = await Blog.findById(blog._id)
+      .populate("category", "name slug")
+      .lean();
+
+    res.status(201).json({
+      message: "Blog created successfully",
+      blog: populated,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateBlog = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: "Invalid blog ID" });
+      return;
+    }
+
+    const blog = await Blog.findById(id);
+    if (!blog) {
+      res.status(404).json({ message: "Blog not found" });
+      return;
+    }
+
+    const payload = req.body ?? {};
+
+    if (typeof payload.title === "string") {
+      const title = payload.title.trim();
+      if (!title) {
+        res.status(400).json({ message: "Blog title cannot be empty" });
+        return;
+      }
+      blog.title = title;
+    }
+
+    if (typeof payload.slug === "string" && payload.slug.trim()) {
+      blog.slug = await generateUniqueSlug(toSlug(payload.slug), id);
+    }
+
+    if (typeof payload.excerpt === "string") {
+      blog.excerpt = payload.excerpt.trim();
+    }
+
+    if (typeof payload.content === "string") {
+      blog.content = sanitizeHtml(payload.content);
+      blog.readingTime = calculateReadingTime(blog.content);
+    }
+
+    if (payload.coverImage && typeof payload.coverImage === "object") {
+      blog.coverImage = {
+        url:
+          typeof payload.coverImage.url === "string"
+            ? payload.coverImage.url.trim()
+            : "",
+        publicId:
+          typeof payload.coverImage.publicId === "string"
+            ? payload.coverImage.publicId.trim()
+            : "",
+      };
+    }
+
+    if (payload.category !== undefined) {
+      if (!payload.category) {
+        blog.category = null;
+      } else if (
+        typeof payload.category === "string" &&
+        mongoose.Types.ObjectId.isValid(payload.category)
+      ) {
+        const exists = await BlogCategory.exists({ _id: payload.category });
+        if (!exists) {
+          res.status(400).json({ message: "Selected blog category not found" });
+          return;
+        }
+        blog.category = new mongoose.Types.ObjectId(payload.category);
+      }
+    }
+
+    if (Array.isArray(payload.tags)) {
+      blog.tags = normalizeTags(payload.tags);
+    }
+
+    if (typeof payload.isFeatured === "boolean") {
+      blog.isFeatured = payload.isFeatured;
+    }
+
+    if (typeof payload.authorName === "string" && payload.authorName.trim()) {
+      blog.author = {
+        userId: blog.author?.userId,
+        name: payload.authorName.trim(),
+      };
+    }
+
+    if (payload.seo && typeof payload.seo === "object") {
+      blog.seo = {
+        metaTitle:
+          typeof payload.seo.metaTitle === "string"
+            ? payload.seo.metaTitle.trim()
+            : blog.seo?.metaTitle || "",
+        metaDescription:
+          typeof payload.seo.metaDescription === "string"
+            ? payload.seo.metaDescription.trim()
+            : blog.seo?.metaDescription || "",
+      };
+    }
+
+    if (payload.status === "published" || payload.status === "draft") {
+      const wasPublished = blog.status === "published";
+      blog.status = payload.status;
+      if (payload.status === "published" && !wasPublished && !blog.publishedAt) {
+        blog.publishedAt = new Date();
+      }
+    }
+
+    if (req.dbUser?._id) {
+      blog.updatedBy = new mongoose.Types.ObjectId(req.dbUser._id);
+    }
+
+    await blog.save();
+
+    const populated = await Blog.findById(blog._id)
+      .populate("category", "name slug")
+      .lean();
+
+    res.status(200).json({
+      message: "Blog updated successfully",
+      blog: populated,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteBlog = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const id = String(req.params.id || "");
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: "Invalid blog ID" });
+      return;
+    }
+
+    const blog = await Blog.findByIdAndDelete(id);
+    if (!blog) {
+      res.status(404).json({ message: "Blog not found" });
+      return;
+    }
+
+    const publicId = blog.coverImage?.publicId;
+    if (publicId) {
+      try {
+        const cloudinary = getCloudinary();
+        await cloudinary.uploader.destroy(publicId);
+      } catch {
+        // Non-blocking cleanup
+      }
+    }
+
+    res.status(200).json({ message: "Blog deleted successfully" });
+  } catch (error) {
+    next(error);
+  }
+};
