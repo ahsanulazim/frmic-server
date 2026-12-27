@@ -4,11 +4,15 @@ import {
   deleteBlog,
   getAdminBlogById,
   getAdminBlogs,
+  getPublicBlogBySlug,
+  getPublicBlogs,
   updateBlog,
 } from "../controllers/blog.controller.ts";
 import { requireAuth, requireRole } from "../middlewares/auth.middleware.ts";
 
 const blogRouter = Router();
+
+blogRouter.get("/", getPublicBlogs);
 
 blogRouter.get(
   "/admin",
@@ -23,6 +27,8 @@ blogRouter.get(
   requireRole("admin", "member"),
   getAdminBlogById,
 );
+
+blogRouter.get("/:slug", getPublicBlogBySlug);
 
 blogRouter.post(
   "/",

@@ -422,3 +422,133 @@ export const deleteBlog = async (
     next(error);
   }
 };
+
+export const getPublicBlogs = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 6));
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const categoryParam =
+      typeof req.query.category === "string" ? req.query.category.trim() : "";
+
+    const filter: Record<string, unknown> = { status: "published" };
+
+    if (categoryParam) {
+      if (mongoose.Types.ObjectId.isValid(categoryParam)) {
+        filter.category = new mongoose.Types.ObjectId(categoryParam);
+      } else {
+        const cat = await BlogCategory.findOne({
+          slug: categoryParam.toLowerCase(),
+          isActive: true,
+        })
+          .select("_id")
+          .lean();
+        if (!cat) {
+          res.status(200).json({
+            blogs: [],
+            pagination: { page, limit, total: 0, totalPages: 1 },
+          });
+          return;
+        }
+        filter.category = cat._id;
+      }
+    }
+
+    if (search) {
+      filter.$or = [
+        { title: { $regex: search, $options: "i" } },
+        { excerpt: { $regex: search, $options: "i" } },
+        { tags: { $regex: search, $options: "i" } },
+      ];
+    }
+
+    const skip = (page - 1) * limit;
+
+    const [blogs, total] = await Promise.all([
+      Blog.find(filter)
+        .select("-content")
+        .populate("category", "name slug")
+        .sort({ isFeatured: -1, publishedAt: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Blog.countDocuments(filter),
+    ]);
+
+    res.status(200).json({
+      blogs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPublicBlogBySlug = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const slug = String(req.params.slug || "")
+      .trim()
+      .toLowerCase();
+
+    if (!slug) {
+      res.status(400).json({ message: "Blog slug is required" });
+      return;
+    }
+
+    const blog = await Blog.findOne({ slug, status: "published" })
+      .populate("category", "name slug")
+      .lean();
+
+    if (!blog) {
+      res.status(404).json({ message: "Blog not found" });
+      return;
+    }
+
+    const relatedFilter: Record<string, unknown> = {
+      status: "published",
+      _id: { $ne: blog._id },
+    };
+    if (blog.category && typeof blog.category === "object" && "_id" in blog.category) {
+      relatedFilter.category = blog.category._id;
+    }
+
+    let relatedBlogs = await Blog.find(relatedFilter)
+      .select("-content")
+      .populate("category", "name slug")
+      .sort({ publishedAt: -1, createdAt: -1 })
+      .limit(3)
+      .lean();
+
+    if (relatedBlogs.length < 3) {
+      const existingIds = [blog._id, ...relatedBlogs.map((b) => b._id)];
+      const fallbackBlogs = await Blog.find({
+        status: "published",
+        _id: { $nin: existingIds },
+      })
+        .select("-content")
+        .populate("category", "name slug")
+        .sort({ publishedAt: -1, createdAt: -1 })
+        .limit(3 - relatedBlogs.length)
+        .lean();
+      relatedBlogs = [...relatedBlogs, ...fallbackBlogs];
+    }
+
+    res.status(200).json({ blog, relatedBlogs });
+  } catch (error) {
+    next(error);
+  }
+};
