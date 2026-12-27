@@ -56,7 +56,7 @@ const productSchema = new Schema({
     subtitle: { type: String, trim: true, default: "" },
     description: { type: String, default: "" },
     productType: { type: String, trim: true, default: "Framed Poster" },
-    brand: { type: String, trim: true, default: "Frmic" },
+    brand: { type: String, trim: true, default: "Framic" },
     status: {
         type: String,
         enum: ["draft", "published", "scheduled", "archived"],

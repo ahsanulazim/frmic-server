@@ -12,7 +12,7 @@ export const getCloudinarySignature = async (
     const folder =
       typeof req.body?.folder === "string" && req.body.folder.trim()
         ? req.body.folder.trim()
-        : "frmic/products";
+        : "framic/products";
 
     const timestamp = Math.round(Date.now() / 1000);
     const paramsToSign = {
@@ -45,7 +45,7 @@ export const getAvatarCloudinarySignature = async (
 ) => {
   try {
     const cloudinary = getCloudinary();
-    const folder = "frmic/avatars";
+    const folder = "framic/avatars";
     const timestamp = Math.round(Date.now() / 1000);
     const signature = cloudinary.utils.api_sign_request(
       { timestamp, folder },
@@ -71,7 +71,7 @@ export const getReviewCloudinarySignature = async (
 ) => {
   try {
     const cloudinary = getCloudinary();
-    const folder = "frmic/reviews";
+    const folder = "framic/reviews";
     const timestamp = Math.round(Date.now() / 1000);
     const signature = cloudinary.utils.api_sign_request(
       { timestamp, folder },
