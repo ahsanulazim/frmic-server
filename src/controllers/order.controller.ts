@@ -579,7 +579,7 @@ export const updateOrderStatus = async (
     const order = await Order.findByIdAndUpdate(
       id,
       { $set: update },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).lean();
 
     if (!order) {
@@ -1056,7 +1056,7 @@ export const adminUpdateOrder = async (
         {
           $set: setPayload,
         },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       ).lean();
 
       res.status(200).json({

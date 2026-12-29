@@ -16,6 +16,30 @@ const orderItemSchema = new Schema({
     unitPrice: { type: Number, required: true, min: 0 },
     lineTotal: { type: Number, required: true, min: 0 },
 }, { _id: false });
+export const ORDER_STATUS_VALUES = [
+    "order_placed",
+    "accepted",
+    "in_progress",
+    "on_the_way",
+    "delivered",
+    "cancelled",
+];
+export const STATUS_TIMESTAMP_FIELD = {
+    order_placed: "orderPlacedAt",
+    accepted: "acceptedAt",
+    in_progress: "inProgressAt",
+    on_the_way: "onTheWayAt",
+    delivered: "deliveredAt",
+    cancelled: "cancelledAt",
+};
+const statusTimestampsSchema = new Schema({
+    orderPlacedAt: { type: Date },
+    acceptedAt: { type: Date },
+    inProgressAt: { type: Date },
+    onTheWayAt: { type: Date },
+    deliveredAt: { type: Date },
+    cancelledAt: { type: Date },
+}, { _id: false });
 const orderSchema = new Schema({
     orderNumber: {
         type: String,
@@ -62,15 +86,12 @@ const orderSchema = new Schema({
     },
     orderStatus: {
         type: String,
-        enum: [
-            "pending",
-            "confirmed",
-            "processing",
-            "shipped",
-            "delivered",
-            "cancelled",
-        ],
-        default: "pending",
+        enum: ORDER_STATUS_VALUES,
+        default: "order_placed",
+    },
+    statusTimestamps: {
+        type: statusTimestampsSchema,
+        default: () => ({ orderPlacedAt: new Date() }),
     },
     totalItems: { type: Number, required: true, min: 1 },
     subtotal: { type: Number, required: true, min: 0 },
@@ -109,4 +130,12 @@ const orderSchema = new Schema({
         default: undefined,
     },
 }, { timestamps: true });
+export const applyOrderStatusUpdate = (order, nextStatus, at = new Date()) => {
+    order.orderStatus = nextStatus;
+    if (!order.statusTimestamps) {
+        order.statusTimestamps = {};
+    }
+    const tsField = STATUS_TIMESTAMP_FIELD[nextStatus];
+    order.statusTimestamps[tsField] = at;
+};
 export const Order = mongoose.model("Order", orderSchema);

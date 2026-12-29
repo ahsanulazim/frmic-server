@@ -1,8 +1,9 @@
 import { Router } from "express";
-import { adminCreateOrder, adminUpdateOrder, bulkDeleteOrders, bulkUpdateOrders, createOrder, deleteOrder, getAllOrders, getMyOrders, getOrderById, updateOrderStatus, } from "../controllers/order.controller.js";
+import { adminCreateOrder, adminUpdateOrder, bulkDeleteOrders, bulkUpdateOrders, createOrder, deleteOrder, getAllOrders, getMyOrders, getOrderById, trackOrder, updateOrderStatus, } from "../controllers/order.controller.js";
 import { optionalAuth, requireAuth, requireRole, } from "../middlewares/auth.middleware.js";
 const orderRouter = Router();
 orderRouter.post("/", optionalAuth, createOrder);
+orderRouter.post("/track", trackOrder);
 orderRouter.post("/admin", requireAuth, requireRole("admin", "member"), adminCreateOrder);
 orderRouter.get("/my-orders", requireAuth, requireRole("customer", "member", "admin"), getMyOrders);
 orderRouter.get("/all", requireAuth, requireRole("admin", "member"), getAllOrders);

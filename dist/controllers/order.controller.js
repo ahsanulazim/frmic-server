@@ -1,14 +1,26 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
-import { Order } from "../models/Order.js";
+import { Order, ORDER_STATUS_VALUES, STATUS_TIMESTAMP_FIELD, } from "../models/Order.js";
 import { Product } from "../models/Product.js";
 import { calculateOrderShippingFee, } from "../lib/shipping.js";
 import { extractRequestMetaContext, sendMetaCapiEvent, } from "../lib/metaCapi.js";
+const ORDER_ID_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const generateOrderNumber = () => {
-    const now = new Date();
-    const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-    const randomPart = crypto.randomBytes(3).toString("hex").toUpperCase();
-    return `FRM-${datePart}-${randomPart}`;
+    const bytes = crypto.randomBytes(6);
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+        code += ORDER_ID_CHARS[bytes[i] % ORDER_ID_CHARS.length];
+    }
+    return `FRM-${code}`;
+};
+const generateUniqueOrderNumber = async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = generateOrderNumber();
+        const exists = await Order.exists({ orderNumber: candidate });
+        if (!exists)
+            return candidate;
+    }
+    return `FRM-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 };
 const makeItemKey = (productId, variantId) => `${productId}:${variantId || ""}`;
 class OrderValidationError extends Error {
@@ -161,8 +173,9 @@ export const createOrder = async (req, res, next) => {
                     thana: billingAddress.thana?.trim() || "",
                 }
                 : normalizedShipping;
+            const orderNumber = await generateUniqueOrderNumber();
             const order = await Order.create({
-                orderNumber: generateOrderNumber(),
+                orderNumber,
                 userId: req.dbUser?._id || undefined,
                 customer: {
                     fullName: customer.fullName.trim(),
@@ -176,7 +189,8 @@ export const createOrder = async (req, res, next) => {
                 items: verifiedItems,
                 paymentMethod: "cash_on_delivery",
                 paymentStatus: "unpaid",
-                orderStatus: "pending",
+                orderStatus: "order_placed",
+                statusTimestamps: { orderPlacedAt: new Date() },
                 totalItems,
                 subtotal,
                 shippingFee,
@@ -254,14 +268,7 @@ export const getMyOrders = async (req, res, next) => {
         next(error);
     }
 };
-const VALID_ORDER_STATUSES = [
-    "pending",
-    "confirmed",
-    "processing",
-    "shipped",
-    "delivered",
-    "cancelled",
-];
+const VALID_ORDER_STATUSES = ORDER_STATUS_VALUES;
 const VALID_PAYMENT_STATUSES = ["unpaid", "paid", "refunded"];
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const getAllOrders = async (req, res, next) => {
@@ -352,15 +359,28 @@ export const updateOrderStatus = async (req, res, next) => {
         }
         const { orderStatus, paymentStatus } = req.body;
         const update = {};
-        if (orderStatus)
-            update.orderStatus = orderStatus;
-        if (paymentStatus)
+        if (orderStatus) {
+            if (!VALID_ORDER_STATUSES.includes(orderStatus)) {
+                res.status(400).json({ message: "Invalid order status." });
+                return;
+            }
+            const typedStatus = orderStatus;
+            update.orderStatus = typedStatus;
+            update[`statusTimestamps.${STATUS_TIMESTAMP_FIELD[typedStatus]}`] =
+                new Date();
+        }
+        if (paymentStatus) {
+            if (!VALID_PAYMENT_STATUSES.includes(paymentStatus)) {
+                res.status(400).json({ message: "Invalid payment status." });
+                return;
+            }
             update.paymentStatus = paymentStatus;
+        }
         if (Object.keys(update).length === 0) {
             res.status(400).json({ message: "No status fields provided to update." });
             return;
         }
-        const order = await Order.findByIdAndUpdate(id, { $set: update }, { new: true, runValidators: true }).lean();
+        const order = await Order.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true }).lean();
         if (!order) {
             res.status(404).json({ message: "Order not found" });
             return;
@@ -407,7 +427,10 @@ export const bulkUpdateOrders = async (req, res, next) => {
                 res.status(400).json({ message: "Invalid order status." });
                 return;
             }
-            update.orderStatus = orderStatus;
+            const typedStatus = orderStatus;
+            update.orderStatus = typedStatus;
+            update[`statusTimestamps.${STATUS_TIMESTAMP_FIELD[typedStatus]}`] =
+                new Date();
         }
         if (paymentStatus) {
             if (!VALID_PAYMENT_STATUSES.includes(paymentStatus)) {
@@ -454,7 +477,7 @@ export const bulkDeleteOrders = async (req, res, next) => {
 };
 export const adminCreateOrder = async (req, res, next) => {
     try {
-        const { userId, customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, orderStatus = "pending", paymentStatus = "unpaid", shippingFee = 0, couponDiscount = 0, } = req.body;
+        const { userId, customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, orderStatus = "order_placed", paymentStatus = "unpaid", shippingFee = 0, couponDiscount = 0, } = req.body;
         if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
             res.status(400).json({
                 message: "Customer full name and phone are required.",
@@ -508,8 +531,15 @@ export const adminCreateOrder = async (req, res, next) => {
                     thana: billingAddress.thana?.trim() || "",
                 }
                 : normalizedShipping;
+            const now = new Date();
+            const typedOrderStatus = orderStatus;
+            const statusTimestamps = { orderPlacedAt: now };
+            if (typedOrderStatus !== "order_placed") {
+                statusTimestamps[STATUS_TIMESTAMP_FIELD[typedOrderStatus]] = now;
+            }
+            const orderNumber = await generateUniqueOrderNumber();
             const order = await Order.create({
-                orderNumber: generateOrderNumber(),
+                orderNumber,
                 userId: validUserId,
                 customer: {
                     fullName: customer.fullName.trim(),
@@ -523,7 +553,8 @@ export const adminCreateOrder = async (req, res, next) => {
                 items: verifiedItems,
                 paymentMethod: "cash_on_delivery",
                 paymentStatus: paymentStatus,
-                orderStatus: orderStatus,
+                orderStatus: typedOrderStatus,
+                statusTimestamps,
                 totalItems,
                 subtotal,
                 shippingFee: parsedShippingFee,
@@ -625,28 +656,34 @@ export const adminUpdateOrder = async (req, res, next) => {
                     thana: billingAddress.thana?.trim() || "",
                 }
                 : normalizedShipping;
-            const updatedOrder = await Order.findByIdAndUpdate(id, {
-                $set: {
-                    userId: validUserId,
-                    customer: {
-                        fullName: customer.fullName.trim(),
-                        companyName: customer.companyName?.trim() || "",
-                        email: customer.email?.trim().toLowerCase() || "",
-                        phone: customer.phone.trim(),
-                    },
-                    shippingAddress: normalizedShipping,
-                    billingAddress: normalizedBilling,
-                    deliveryAddressType,
-                    items: verifiedItems,
-                    orderStatus,
-                    paymentStatus,
-                    totalItems,
-                    subtotal,
-                    shippingFee: parsedShippingFee,
-                    couponDiscount: parsedDiscount,
-                    total,
+            const typedStatus = orderStatus;
+            const setPayload = {
+                userId: validUserId,
+                customer: {
+                    fullName: customer.fullName.trim(),
+                    companyName: customer.companyName?.trim() || "",
+                    email: customer.email?.trim().toLowerCase() || "",
+                    phone: customer.phone.trim(),
                 },
-            }, { new: true, runValidators: true }).lean();
+                shippingAddress: normalizedShipping,
+                billingAddress: normalizedBilling,
+                deliveryAddressType,
+                items: verifiedItems,
+                orderStatus: typedStatus,
+                paymentStatus,
+                totalItems,
+                subtotal,
+                shippingFee: parsedShippingFee,
+                couponDiscount: parsedDiscount,
+                total,
+            };
+            if (typedStatus !== existingOrder.orderStatus) {
+                setPayload[`statusTimestamps.${STATUS_TIMESTAMP_FIELD[typedStatus]}`] =
+                    new Date();
+            }
+            const updatedOrder = await Order.findByIdAndUpdate(id, {
+                $set: setPayload,
+            }, { returnDocument: "after", runValidators: true }).lean();
             res.status(200).json({
                 message: "Order updated successfully.",
                 order: updatedOrder,
@@ -659,6 +696,91 @@ export const adminUpdateOrder = async (req, res, next) => {
             }
             throw err;
         }
+    }
+    catch (error) {
+        next(error);
+    }
+};
+const normalizePhoneDigits = (value) => {
+    const digits = value.replace(/\D/g, "");
+    if (digits.startsWith("880") && digits.length === 13) {
+        return digits.slice(2);
+    }
+    return digits;
+};
+export const trackOrder = async (req, res, next) => {
+    try {
+        const { orderId, contact } = (req.body || {});
+        const cleanOrderId = String(orderId || "")
+            .trim()
+            .replace(/^#/, "");
+        const cleanContact = String(contact || "").trim();
+        if (!cleanOrderId || !cleanContact) {
+            res.status(400).json({
+                message: "Order ID and Email or Phone Number are required.",
+            });
+            return;
+        }
+        const order = await Order.findOne({
+            orderNumber: new RegExp(`^${escapeRegex(cleanOrderId)}$`, "i"),
+        }).lean();
+        if (!order) {
+            res.status(404).json({
+                message: "No order found matching the provided Order ID and contact.",
+            });
+            return;
+        }
+        const isEmailInput = cleanContact.includes("@");
+        let isMatched = false;
+        if (isEmailInput) {
+            const orderEmail = (order.customer?.email || "").trim().toLowerCase();
+            isMatched = Boolean(orderEmail && orderEmail === cleanContact.toLowerCase());
+        }
+        else {
+            const inputDigits = normalizePhoneDigits(cleanContact);
+            const orderDigits = normalizePhoneDigits(order.customer?.phone || "");
+            isMatched = Boolean(inputDigits && orderDigits && inputDigits === orderDigits);
+        }
+        if (!isMatched) {
+            res.status(404).json({
+                message: "No order found matching the provided Order ID and contact.",
+            });
+            return;
+        }
+        res.status(200).json({
+            order: {
+                orderNumber: order.orderNumber,
+                orderStatus: order.orderStatus,
+                statusTimestamps: order.statusTimestamps || {
+                    orderPlacedAt: order.createdAt,
+                },
+                createdAt: order.createdAt,
+                updatedAt: order.updatedAt,
+                totalItems: order.totalItems,
+                total: order.total,
+                paymentMethod: order.paymentMethod,
+                paymentStatus: order.paymentStatus,
+                items: (order.items || []).map((item) => ({
+                    productId: item.productId,
+                    variantId: item.variantId,
+                    title: item.title,
+                    image: item.image,
+                    variantOptions: item.variantOptions,
+                    quantity: item.quantity,
+                })),
+                courier: order.courier
+                    ? {
+                        provider: order.courier.provider,
+                        trackingCode: order.courier.trackingCode,
+                        status: order.courier.status,
+                        trackingMessage: order.courier.trackingMessage,
+                        bookedAt: order.courier.bookedAt,
+                        lastSyncedAt: order.courier.lastSyncedAt,
+                        trackingHistory: order.courier.trackingHistory,
+                    }
+                    : undefined,
+            },
+        });
     }
     catch (error) {
         next(error);

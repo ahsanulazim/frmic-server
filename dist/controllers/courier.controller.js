@@ -1,7 +1,25 @@
 import mongoose from "mongoose";
 import { FINAL_DELIVERY_STATUSES, SteadfastApiError, steadfastService, verifySteadfastWebhookSignature, } from "../lib/steadfast.js";
 import { CourierWebhookLog } from "../models/CourierWebhookLog.js";
-import { Order } from "../models/Order.js";
+import { applyOrderStatusUpdate, Order, } from "../models/Order.js";
+const mapCourierStatusToOrderStatus = (courierStatus) => {
+    switch (courierStatus) {
+        case "in_review":
+            return "in_progress";
+        case "pending":
+        case "hold":
+        case "delivered_approval_pending":
+        case "partial_delivered_approval_pending":
+            return "on_the_way";
+        case "delivered":
+        case "partial_delivered":
+            return "delivered";
+        case "cancelled":
+            return "cancelled";
+        default:
+            return null;
+    }
+};
 const handleCourierError = (error, res, next) => {
     if (error instanceof SteadfastApiError) {
         const status = error.statusCode >= 400 && error.statusCode < 600
@@ -98,8 +116,11 @@ export const bookSingleOrder = async (req, res, next) => {
                 },
             ],
         });
-        if (order.orderStatus === "pending" || order.orderStatus === "confirmed" || order.orderStatus === "processing") {
-            order.orderStatus = "shipped";
+        const mappedStatus = mapCourierStatusToOrderStatus(consignment.status) || "in_progress";
+        if (order.orderStatus === "order_placed" ||
+            order.orderStatus === "accepted" ||
+            order.orderStatus === "in_progress") {
+            applyOrderStatusUpdate(order, mappedStatus, now);
         }
         await order.save();
         res.status(201).json({
@@ -169,10 +190,11 @@ export const bookBulkOrders = async (req, res, next) => {
                         },
                     ],
                 });
-                if (order.orderStatus === "pending" ||
-                    order.orderStatus === "confirmed" ||
-                    order.orderStatus === "processing") {
-                    order.orderStatus = "shipped";
+                const mappedStatus = mapCourierStatusToOrderStatus(itemResult.status) || "in_progress";
+                if (order.orderStatus === "order_placed" ||
+                    order.orderStatus === "accepted" ||
+                    order.orderStatus === "in_progress") {
+                    applyOrderStatusUpdate(order, mappedStatus, now);
                 }
                 await order.save();
                 succeeded.push(order.orderNumber);
@@ -231,18 +253,14 @@ export const syncOrderCourierStatus = async (req, res, next) => {
                 updatedAt: now,
             });
         }
-        if (FINAL_DELIVERY_STATUSES.has(statusData.delivery_status)) {
-            if (statusData.delivery_status === "delivered" ||
-                statusData.delivery_status === "partial_delivered") {
-                order.orderStatus = "delivered";
-                if (statusData.delivery_status === "delivered" &&
-                    order.paymentMethod === "cash_on_delivery") {
-                    order.paymentStatus = "paid";
-                }
-            }
-            else if (statusData.delivery_status === "cancelled") {
-                order.orderStatus = "cancelled";
-            }
+        const mappedStatus = mapCourierStatusToOrderStatus(statusData.delivery_status);
+        if (mappedStatus && mappedStatus !== order.orderStatus) {
+            applyOrderStatusUpdate(order, mappedStatus, now);
+        }
+        if (FINAL_DELIVERY_STATUSES.has(statusData.delivery_status) &&
+            statusData.delivery_status === "delivered" &&
+            order.paymentMethod === "cash_on_delivery") {
+            order.paymentStatus = "paid";
         }
         await order.save();
         res.json({
@@ -480,19 +498,19 @@ export const handleSteadfastWebhook = async (req, res) => {
                         order.courier.lastSyncedAt = new Date();
                         order.courier.trackingHistory.push(historyEntry);
                     }
-                    if (event.notification_type === "delivery_status" &&
-                        event.status &&
-                        FINAL_DELIVERY_STATUSES.has(event.status)) {
-                        if (event.status === "delivered" ||
-                            event.status === "partial_delivered") {
-                            order.orderStatus = "delivered";
-                            if (event.status === "delivered" &&
-                                order.paymentMethod === "cash_on_delivery") {
-                                order.paymentStatus = "paid";
-                            }
+                    if (event.status) {
+                        const eventDate = Number.isNaN(eventTime.getTime())
+                            ? new Date()
+                            : eventTime;
+                        const mappedStatus = mapCourierStatusToOrderStatus(event.status);
+                        if (mappedStatus && mappedStatus !== order.orderStatus) {
+                            applyOrderStatusUpdate(order, mappedStatus, eventDate);
                         }
-                        else if (event.status === "cancelled") {
-                            order.orderStatus = "cancelled";
+                        if (event.notification_type === "delivery_status" &&
+                            FINAL_DELIVERY_STATUSES.has(event.status) &&
+                            event.status === "delivered" &&
+                            order.paymentMethod === "cash_on_delivery") {
+                            order.paymentStatus = "paid";
                         }
                     }
                     await order.save();
