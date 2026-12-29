@@ -8,7 +8,33 @@ import {
   type SteadfastCreateOrderInput,
 } from "../lib/steadfast.ts";
 import { CourierWebhookLog } from "../models/CourierWebhookLog.ts";
-import { Order, type IOrder } from "../models/Order.ts";
+import {
+  applyOrderStatusUpdate,
+  Order,
+  type IOrder,
+  type OrderStatusValue,
+} from "../models/Order.ts";
+
+const mapCourierStatusToOrderStatus = (
+  courierStatus?: string,
+): OrderStatusValue | null => {
+  switch (courierStatus) {
+    case "in_review":
+      return "in_progress";
+    case "pending":
+    case "hold":
+    case "delivered_approval_pending":
+    case "partial_delivered_approval_pending":
+      return "on_the_way";
+    case "delivered":
+    case "partial_delivered":
+      return "delivered";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return null;
+  }
+};
 
 const handleCourierError = (
   error: unknown,
@@ -141,8 +167,14 @@ export const bookSingleOrder = async (
       ],
     });
 
-    if (order.orderStatus === "pending" || order.orderStatus === "confirmed" || order.orderStatus === "processing") {
-      order.orderStatus = "shipped";
+    const mappedStatus =
+      mapCourierStatusToOrderStatus(consignment.status) || "in_progress";
+    if (
+      order.orderStatus === "order_placed" ||
+      order.orderStatus === "accepted" ||
+      order.orderStatus === "in_progress"
+    ) {
+      applyOrderStatusUpdate(order, mappedStatus, now);
     }
 
     await order.save();
@@ -234,12 +266,14 @@ export const bookBulkOrders = async (
             },
           ],
         });
+        const mappedStatus =
+          mapCourierStatusToOrderStatus(itemResult.status) || "in_progress";
         if (
-          order.orderStatus === "pending" ||
-          order.orderStatus === "confirmed" ||
-          order.orderStatus === "processing"
+          order.orderStatus === "order_placed" ||
+          order.orderStatus === "accepted" ||
+          order.orderStatus === "in_progress"
         ) {
-          order.orderStatus = "shipped";
+          applyOrderStatusUpdate(order, mappedStatus, now);
         }
         await order.save();
         succeeded.push(order.orderNumber);
@@ -310,21 +344,19 @@ export const syncOrderCourierStatus = async (
       });
     }
 
-    if (FINAL_DELIVERY_STATUSES.has(statusData.delivery_status)) {
-      if (
-        statusData.delivery_status === "delivered" ||
-        statusData.delivery_status === "partial_delivered"
-      ) {
-        order.orderStatus = "delivered";
-        if (
-          statusData.delivery_status === "delivered" &&
-          order.paymentMethod === "cash_on_delivery"
-        ) {
-          order.paymentStatus = "paid";
-        }
-      } else if (statusData.delivery_status === "cancelled") {
-        order.orderStatus = "cancelled";
-      }
+    const mappedStatus = mapCourierStatusToOrderStatus(
+      statusData.delivery_status,
+    );
+    if (mappedStatus && mappedStatus !== order.orderStatus) {
+      applyOrderStatusUpdate(order, mappedStatus, now);
+    }
+
+    if (
+      FINAL_DELIVERY_STATUSES.has(statusData.delivery_status) &&
+      statusData.delivery_status === "delivered" &&
+      order.paymentMethod === "cash_on_delivery"
+    ) {
+      order.paymentStatus = "paid";
     }
 
     await order.save();
@@ -645,24 +677,22 @@ export const handleSteadfastWebhook = async (req: Request, res: Response) => {
             order.courier.trackingHistory.push(historyEntry);
           }
 
-          if (
-            event.notification_type === "delivery_status" &&
-            event.status &&
-            FINAL_DELIVERY_STATUSES.has(event.status)
-          ) {
+          if (event.status) {
+            const eventDate = Number.isNaN(eventTime.getTime())
+              ? new Date()
+              : eventTime;
+            const mappedStatus = mapCourierStatusToOrderStatus(event.status);
+            if (mappedStatus && mappedStatus !== order.orderStatus) {
+              applyOrderStatusUpdate(order, mappedStatus, eventDate);
+            }
+
             if (
-              event.status === "delivered" ||
-              event.status === "partial_delivered"
+              event.notification_type === "delivery_status" &&
+              FINAL_DELIVERY_STATUSES.has(event.status) &&
+              event.status === "delivered" &&
+              order.paymentMethod === "cash_on_delivery"
             ) {
-              order.orderStatus = "delivered";
-              if (
-                event.status === "delivered" &&
-                order.paymentMethod === "cash_on_delivery"
-              ) {
-                order.paymentStatus = "paid";
-              }
-            } else if (event.status === "cancelled") {
-              order.orderStatus = "cancelled";
+              order.paymentStatus = "paid";
             }
           }
 

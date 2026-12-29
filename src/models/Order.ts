@@ -25,6 +25,41 @@ const orderItemSchema = new Schema(
   { _id: false },
 );
 
+export const ORDER_STATUS_VALUES = [
+  "order_placed",
+  "accepted",
+  "in_progress",
+  "on_the_way",
+  "delivered",
+  "cancelled",
+] as const;
+
+export type OrderStatusValue = (typeof ORDER_STATUS_VALUES)[number];
+
+export const STATUS_TIMESTAMP_FIELD: Record<
+  OrderStatusValue,
+  keyof NonNullable<IOrder["statusTimestamps"]>
+> = {
+  order_placed: "orderPlacedAt",
+  accepted: "acceptedAt",
+  in_progress: "inProgressAt",
+  on_the_way: "onTheWayAt",
+  delivered: "deliveredAt",
+  cancelled: "cancelledAt",
+};
+
+const statusTimestampsSchema = new Schema(
+  {
+    orderPlacedAt: { type: Date },
+    acceptedAt: { type: Date },
+    inProgressAt: { type: Date },
+    onTheWayAt: { type: Date },
+    deliveredAt: { type: Date },
+    cancelledAt: { type: Date },
+  },
+  { _id: false },
+);
+
 const orderSchema = new Schema(
   {
     orderNumber: {
@@ -72,15 +107,12 @@ const orderSchema = new Schema(
     },
     orderStatus: {
       type: String,
-      enum: [
-        "pending",
-        "confirmed",
-        "processing",
-        "shipped",
-        "delivered",
-        "cancelled",
-      ],
-      default: "pending",
+      enum: ORDER_STATUS_VALUES,
+      default: "order_placed",
+    },
+    statusTimestamps: {
+      type: statusTimestampsSchema,
+      default: () => ({ orderPlacedAt: new Date() }),
     },
     totalItems: { type: Number, required: true, min: 1 },
     subtotal: { type: Number, required: true, min: 0 },
@@ -129,5 +161,30 @@ const orderSchema = new Schema(
 );
 
 export type IOrder = InferSchemaType<typeof orderSchema>;
+
+export const applyOrderStatusUpdate = (
+  order: {
+    orderStatus: OrderStatusValue;
+    statusTimestamps?:
+      | {
+          orderPlacedAt?: Date | null;
+          acceptedAt?: Date | null;
+          inProgressAt?: Date | null;
+          onTheWayAt?: Date | null;
+          deliveredAt?: Date | null;
+          cancelledAt?: Date | null;
+        }
+      | null;
+  },
+  nextStatus: OrderStatusValue,
+  at: Date = new Date(),
+) => {
+  order.orderStatus = nextStatus;
+  if (!order.statusTimestamps) {
+    order.statusTimestamps = {};
+  }
+  const tsField = STATUS_TIMESTAMP_FIELD[nextStatus];
+  order.statusTimestamps[tsField] = at;
+};
 
 export const Order = mongoose.model<IOrder>("Order", orderSchema);

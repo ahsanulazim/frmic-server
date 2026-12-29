@@ -9,6 +9,7 @@ import {
   getAllOrders,
   getMyOrders,
   getOrderById,
+  trackOrder,
   updateOrderStatus,
 } from "../controllers/order.controller.ts";
 import {
@@ -20,6 +21,8 @@ import {
 const orderRouter = Router();
 
 orderRouter.post("/", optionalAuth, createOrder);
+
+orderRouter.post("/track", trackOrder);
 
 orderRouter.post(
   "/admin",
