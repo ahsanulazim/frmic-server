@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import express, {
   type NextFunction,
   type Express,
@@ -7,7 +8,9 @@ import express, {
 import { configDotenv } from "dotenv";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { ALLOWED_ORIGINS } from "./lib/cors.ts";
 import { connectToDB } from "./lib/db.ts";
+import { initSocket } from "./socket/index.ts";
 import authRouter from "./routes/auth.route.ts";
 import userRouter from "./routes/user.route.ts";
 import productRouter from "./routes/product.route.ts";
@@ -31,13 +34,7 @@ const app: Express = express();
 // middleware
 app.use(
   cors({
-    origin: [
-      "http://localhost:3000",
-      "https://framic.studiojonaki.com",
-      "https://www.framic.studiojonaki.com",
-      "https://frmic-frontend.vercel.app",
-      "https://www.frmic-frontend.vercel.app",
-    ],
+    origin: ALLOWED_ORIGINS,
     credentials: true,
   }),
 );
@@ -85,9 +82,12 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({ message });
 });
 
+const httpServer = createServer(app);
+
 if (!process.env.VERCEL) {
+  initSocket(httpServer);
   const port: number = Number(process.env.PORT) || 5000;
-  app.listen(port, () => {
+  httpServer.listen(port, () => {
     console.log(`Server is running at ${port}`);
   });
 }

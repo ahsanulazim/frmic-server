@@ -17,9 +17,11 @@ import {
   requireAuth,
   requireRole,
 } from "../middlewares/auth.middleware.ts";
+import { sendOrderOtp } from "../controllers/orderOtp.controller.ts";
 
 const orderRouter = Router();
 
+orderRouter.post("/otp/send", sendOrderOtp);
 orderRouter.post("/", optionalAuth, createOrder);
 
 orderRouter.post("/track", trackOrder);

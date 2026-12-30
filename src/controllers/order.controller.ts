@@ -17,6 +17,12 @@ import {
   extractRequestMetaContext,
   sendMetaCapiEvent,
 } from "../lib/metaCapi.ts";
+import { SmsServiceError } from "../lib/sms.ts";
+import {
+  consumeOrderOtp,
+  OtpValidationError,
+  verifyOrderOtpOrThrow,
+} from "./orderOtp.controller.ts";
 
 interface IncomingOrderItem {
   productId: string;
@@ -223,6 +229,7 @@ export const createOrder = async (
       deliveryAddressType = "same",
       items,
       paymentMethod = "cash_on_delivery",
+      otp,
       metaTracking,
     } = req.body as {
       customer?: {
@@ -236,6 +243,7 @@ export const createOrder = async (
       deliveryAddressType?: "same" | "different";
       items?: IncomingOrderItem[];
       paymentMethod?: string;
+      otp?: string;
       metaTracking?: {
         eventId?: string;
         fbp?: string;
@@ -284,6 +292,11 @@ export const createOrder = async (
     }
 
     try {
+      const normalizedOtpPhone = await verifyOrderOtpOrThrow(
+        customer.phone,
+        otp,
+      );
+
       const { verifiedItems, shippingItems, subtotal, totalItems } =
         await resolveVerifiedOrderItems(items);
 
@@ -343,6 +356,8 @@ export const createOrder = async (
         total,
       });
 
+      await consumeOrderOtp(normalizedOtpPhone);
+
       const metaContext = extractRequestMetaContext(req, metaTracking);
       const purchaseEventId =
         metaContext.eventId || `purchase_${order.orderNumber}`;
@@ -389,7 +404,11 @@ export const createOrder = async (
         metaEventId: purchaseEventId,
       });
     } catch (err) {
-      if (err instanceof OrderValidationError) {
+      if (
+        err instanceof OrderValidationError ||
+        err instanceof OtpValidationError ||
+        err instanceof SmsServiceError
+      ) {
         res.status(err.statusCode).json({ message: err.message });
         return;
       }
@@ -882,7 +901,11 @@ export const adminCreateOrder = async (
         order,
       });
     } catch (err) {
-      if (err instanceof OrderValidationError) {
+      if (
+        err instanceof OrderValidationError ||
+        err instanceof OtpValidationError ||
+        err instanceof SmsServiceError
+      ) {
         res.status(err.statusCode).json({ message: err.message });
         return;
       }
@@ -1064,7 +1087,11 @@ export const adminUpdateOrder = async (
         order: updatedOrder,
       });
     } catch (err) {
-      if (err instanceof OrderValidationError) {
+      if (
+        err instanceof OrderValidationError ||
+        err instanceof OtpValidationError ||
+        err instanceof SmsServiceError
+      ) {
         res.status(err.statusCode).json({ message: err.message });
         return;
       }

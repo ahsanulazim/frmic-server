@@ -4,6 +4,8 @@ import { Order, ORDER_STATUS_VALUES, STATUS_TIMESTAMP_FIELD, } from "../models/O
 import { Product } from "../models/Product.js";
 import { calculateOrderShippingFee, } from "../lib/shipping.js";
 import { extractRequestMetaContext, sendMetaCapiEvent, } from "../lib/metaCapi.js";
+import { SmsServiceError } from "../lib/sms.js";
+import { consumeOrderOtp, OtpValidationError, verifyOrderOtpOrThrow, } from "./orderOtp.controller.js";
 const ORDER_ID_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const generateOrderNumber = () => {
     const bytes = crypto.randomBytes(6);
@@ -119,7 +121,7 @@ const resolveVerifiedOrderItems = async (items, options) => {
 };
 export const createOrder = async (req, res, next) => {
     try {
-        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", metaTracking, } = req.body;
+        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", otp, metaTracking, } = req.body;
         if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
             res.status(400).json({
                 message: "Full name and phone are required.",
@@ -151,6 +153,7 @@ export const createOrder = async (req, res, next) => {
             return;
         }
         try {
+            const normalizedOtpPhone = await verifyOrderOtpOrThrow(customer.phone, otp);
             const { verifiedItems, shippingItems, subtotal, totalItems } = await resolveVerifiedOrderItems(items);
             const { shippingFee } = await calculateOrderShippingFee({
                 district: shippingAddress.district.trim(),
@@ -198,6 +201,7 @@ export const createOrder = async (req, res, next) => {
                 couponDiscount,
                 total,
             });
+            await consumeOrderOtp(normalizedOtpPhone);
             const metaContext = extractRequestMetaContext(req, metaTracking);
             const purchaseEventId = metaContext.eventId || `purchase_${order.orderNumber}`;
             void sendMetaCapiEvent({
@@ -241,7 +245,9 @@ export const createOrder = async (req, res, next) => {
             });
         }
         catch (err) {
-            if (err instanceof OrderValidationError) {
+            if (err instanceof OrderValidationError ||
+                err instanceof OtpValidationError ||
+                err instanceof SmsServiceError) {
                 res.status(err.statusCode).json({ message: err.message });
                 return;
             }
@@ -568,7 +574,9 @@ export const adminCreateOrder = async (req, res, next) => {
             });
         }
         catch (err) {
-            if (err instanceof OrderValidationError) {
+            if (err instanceof OrderValidationError ||
+                err instanceof OtpValidationError ||
+                err instanceof SmsServiceError) {
                 res.status(err.statusCode).json({ message: err.message });
                 return;
             }
@@ -690,7 +698,9 @@ export const adminUpdateOrder = async (req, res, next) => {
             });
         }
         catch (err) {
-            if (err instanceof OrderValidationError) {
+            if (err instanceof OrderValidationError ||
+                err instanceof OtpValidationError ||
+                err instanceof SmsServiceError) {
                 res.status(err.statusCode).json({ message: err.message });
                 return;
             }
