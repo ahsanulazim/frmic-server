@@ -100,6 +100,17 @@ const orderSchema = new Schema(
       enum: ["cash_on_delivery"],
       default: "cash_on_delivery",
     },
+    trafficSource: {
+      type: String,
+      enum: ["facebook", "google", "youtube", "organic"],
+      default: "organic",
+      index: true,
+    },
+    utmCampaign: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     paymentStatus: {
       type: String,
       enum: ["unpaid", "paid", "refunded"],

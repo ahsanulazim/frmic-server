@@ -21,6 +21,7 @@ import blogRouter from "./routes/blog.route.js";
 import aiRouter from "./routes/ai.route.js";
 import contactRouter from "./routes/contact.route.js";
 import metaRouter from "./routes/meta.route.js";
+import dashboardRouter from "./routes/dashboard.route.js";
 import { handleSteadfastWebhook } from "./controllers/courier.controller.js";
 configDotenv();
 const app = express();
@@ -54,6 +55,7 @@ app.use("/api/blogs", blogRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/contact", contactRouter);
 app.use("/api/meta", metaRouter);
+app.use("/api/dashboard", dashboardRouter);
 //error handler
 app.use((error, _req, res, _next) => {
     console.log(error.message);

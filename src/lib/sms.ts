@@ -114,3 +114,30 @@ export const sendAutomasSms = async ({
     throw new SmsServiceError();
   }
 };
+
+export const getAutomasBalance = async (): Promise<{
+  balance: number;
+  available: boolean;
+}> => {
+  const apiKey = process.env.AUTOMAS_API_KEY?.trim();
+  if (!apiKey) {
+    return { balance: 0, available: false };
+  }
+
+  try {
+    const url = `https://api.automas.com.bd/getbalancev2?apikey=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url, { method: "GET" });
+    if (!response.ok) {
+      return { balance: 0, available: false };
+    }
+    const data = (await response.json()) as { response?: string | number };
+    const parsed = Number(data?.response);
+    if (!Number.isFinite(parsed)) {
+      return { balance: 0, available: false };
+    }
+    return { balance: parsed, available: true };
+  } catch (error) {
+    console.warn("[SMS] Failed to fetch Automas balance:", error);
+    return { balance: 0, available: false };
+  }
+};

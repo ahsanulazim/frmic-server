@@ -121,7 +121,7 @@ const resolveVerifiedOrderItems = async (items, options) => {
 };
 export const createOrder = async (req, res, next) => {
     try {
-        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", otp, metaTracking, } = req.body;
+        const { customer, shippingAddress, billingAddress, deliveryAddressType = "same", items, paymentMethod = "cash_on_delivery", otp, metaTracking, trafficSource, utmCampaign, } = req.body;
         if (!customer?.fullName?.trim() || !customer?.phone?.trim()) {
             res.status(400).json({
                 message: "Full name and phone are required.",
@@ -177,9 +177,16 @@ export const createOrder = async (req, res, next) => {
                 }
                 : normalizedShipping;
             const orderNumber = await generateUniqueOrderNumber();
+            const allowedSources = ["facebook", "google", "youtube", "organic"];
+            const rawTrafficSource = String(trafficSource || "").toLowerCase();
+            const normalizedTrafficSource = allowedSources.includes(rawTrafficSource)
+                ? rawTrafficSource
+                : "organic";
             const order = await Order.create({
                 orderNumber,
                 userId: req.dbUser?._id || undefined,
+                trafficSource: normalizedTrafficSource,
+                utmCampaign: typeof utmCampaign === "string" ? utmCampaign.trim() : "",
                 customer: {
                     fullName: customer.fullName.trim(),
                     companyName: customer.companyName?.trim() || "",

@@ -231,6 +231,8 @@ export const createOrder = async (
       paymentMethod = "cash_on_delivery",
       otp,
       metaTracking,
+      trafficSource,
+      utmCampaign,
     } = req.body as {
       customer?: {
         fullName?: string;
@@ -244,6 +246,8 @@ export const createOrder = async (
       items?: IncomingOrderItem[];
       paymentMethod?: string;
       otp?: string;
+      trafficSource?: string;
+      utmCampaign?: string;
       metaTracking?: {
         eventId?: string;
         fbp?: string;
@@ -331,9 +335,20 @@ export const createOrder = async (
 
       const orderNumber = await generateUniqueOrderNumber();
 
+      const allowedSources = ["facebook", "google", "youtube", "organic"] as const;
+      type TrafficSource = (typeof allowedSources)[number];
+      const rawTrafficSource = String(trafficSource || "").toLowerCase();
+      const normalizedTrafficSource: TrafficSource = (
+        allowedSources as readonly string[]
+      ).includes(rawTrafficSource)
+        ? (rawTrafficSource as TrafficSource)
+        : "organic";
+
       const order = await Order.create({
         orderNumber,
         userId: req.dbUser?._id || undefined,
+        trafficSource: normalizedTrafficSource,
+        utmCampaign: typeof utmCampaign === "string" ? utmCampaign.trim() : "",
         customer: {
           fullName: customer.fullName.trim(),
           companyName: customer.companyName?.trim() || "",
