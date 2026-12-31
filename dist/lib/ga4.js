@@ -1,4 +1,5 @@
 import { BetaAnalyticsDataClient } from "@google-analytics/data";
+import { GoogleAuth, JWT } from "google-auth-library";
 const EMPTY_VISITORS = {
     facebook: 0,
     google: 0,
@@ -30,12 +31,13 @@ const getGa4Client = () => {
         return null;
     }
     if (!cachedClient) {
-        cachedClient = new BetaAnalyticsDataClient({
-            credentials: {
-                client_email: clientEmail,
-                private_key: rawKey.replace(/\\n/g, "\n"),
-            },
+        const authClient = new JWT({
+            email: clientEmail,
+            key: rawKey.replace(/\\n/g, "\n"),
+            scopes: ["https://www.googleapis.com/auth/analytics.readonly"],
         });
+        const auth = new GoogleAuth({ authClient });
+        cachedClient = new BetaAnalyticsDataClient({ auth });
     }
     return { client: cachedClient, propertyId };
 };

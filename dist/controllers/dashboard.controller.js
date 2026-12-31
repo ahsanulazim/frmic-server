@@ -1,6 +1,7 @@
 import { fetchGa4TrafficBySource } from "../lib/ga4.js";
 import { getAutomasBalance } from "../lib/sms.js";
 import { steadfastService } from "../lib/steadfast.js";
+import { emitDashboardInvalidate } from "../socket/index.js";
 import { Order } from "../models/Order.js";
 import { TRAFFIC_SOURCE_VALUES, TrafficStat, } from "../models/TrafficStat.js";
 const RANGE_DAYS = {
@@ -49,6 +50,7 @@ export const trackFirstPartyVisit = async (req, res, next) => {
             : "organic";
         const todayKey = toDhakaDateKey(new Date());
         await TrafficStat.findOneAndUpdate({ date: todayKey }, { $inc: { [source]: 1 } }, { upsert: true, new: true });
+        emitDashboardInvalidate("visit");
         res.status(200).json({ ok: true, source, date: todayKey });
     }
     catch (error) {

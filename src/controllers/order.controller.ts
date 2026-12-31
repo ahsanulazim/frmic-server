@@ -18,6 +18,7 @@ import {
   sendMetaCapiEvent,
 } from "../lib/metaCapi.ts";
 import { SmsServiceError } from "../lib/sms.ts";
+import { emitDashboardInvalidate } from "../socket/index.ts";
 import {
   consumeOrderOtp,
   OtpValidationError,
@@ -413,6 +414,8 @@ export const createOrder = async (
         },
       });
 
+      emitDashboardInvalidate("order");
+
       res.status(201).json({
         message: "Order placed successfully.",
         order,
@@ -620,6 +623,8 @@ export const updateOrderStatus = async (
       res.status(404).json({ message: "Order not found" });
       return;
     }
+
+    emitDashboardInvalidate("order");
 
     res.status(200).json({ message: "Order updated", order });
   } catch (error) {

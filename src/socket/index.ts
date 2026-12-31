@@ -52,3 +52,13 @@ export const getIO = (): AppSocketServer => {
   }
   return ioInstance;
 };
+
+export const emitDashboardInvalidate = (
+  reason: "order" | "visit" | "courier",
+) => {
+  if (!ioInstance) return;
+  ioInstance
+    .to("role:admin")
+    .to("role:member")
+    .emit("dashboard:invalidate", { reason });
+};

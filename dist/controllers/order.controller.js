@@ -5,6 +5,7 @@ import { Product } from "../models/Product.js";
 import { calculateOrderShippingFee, } from "../lib/shipping.js";
 import { extractRequestMetaContext, sendMetaCapiEvent, } from "../lib/metaCapi.js";
 import { SmsServiceError } from "../lib/sms.js";
+import { emitDashboardInvalidate } from "../socket/index.js";
 import { consumeOrderOtp, OtpValidationError, verifyOrderOtpOrThrow, } from "./orderOtp.controller.js";
 const ORDER_ID_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const generateOrderNumber = () => {
@@ -245,6 +246,7 @@ export const createOrder = async (req, res, next) => {
                     })),
                 },
             });
+            emitDashboardInvalidate("order");
             res.status(201).json({
                 message: "Order placed successfully.",
                 order,
@@ -398,6 +400,7 @@ export const updateOrderStatus = async (req, res, next) => {
             res.status(404).json({ message: "Order not found" });
             return;
         }
+        emitDashboardInvalidate("order");
         res.status(200).json({ message: "Order updated", order });
     }
     catch (error) {

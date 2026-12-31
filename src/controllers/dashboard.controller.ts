@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { fetchGa4TrafficBySource } from "../lib/ga4.ts";
 import { getAutomasBalance } from "../lib/sms.ts";
 import { steadfastService } from "../lib/steadfast.ts";
+import { emitDashboardInvalidate } from "../socket/index.ts";
 import { Order, type OrderStatusValue } from "../models/Order.ts";
 import {
   TRAFFIC_SOURCE_VALUES,
@@ -74,6 +75,8 @@ export const trackFirstPartyVisit = async (
       { $inc: { [source]: 1 } },
       { upsert: true, new: true },
     );
+
+    emitDashboardInvalidate("visit");
 
     res.status(200).json({ ok: true, source, date: todayKey });
   } catch (error) {

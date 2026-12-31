@@ -31,3 +31,11 @@ export const getIO = () => {
     }
     return ioInstance;
 };
+export const emitDashboardInvalidate = (reason) => {
+    if (!ioInstance)
+        return;
+    ioInstance
+        .to("role:admin")
+        .to("role:member")
+        .emit("dashboard:invalidate", { reason });
+};

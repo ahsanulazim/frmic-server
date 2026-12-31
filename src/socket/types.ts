@@ -14,6 +14,9 @@ export interface ServerToClientEvents {
     socketId: string;
     authenticated: boolean;
   }) => void;
+  "dashboard:invalidate": (payload: {
+    reason: "order" | "visit" | "courier";
+  }) => void;
 }
 
 export interface ClientToServerEvents {
