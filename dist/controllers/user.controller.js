@@ -61,8 +61,8 @@ export const getMe = async (req, res, next) => {
             user.email = tokenEmail;
             dirty = true;
         }
-        if (tokenVerified !== user.emailVerified) {
-            user.emailVerified = tokenVerified;
+        if (tokenVerified && !user.emailVerified) {
+            user.emailVerified = true;
             dirty = true;
         }
         if (dirty) {
