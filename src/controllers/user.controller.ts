@@ -87,8 +87,8 @@ export const getMe = async (
       user.email = tokenEmail;
       dirty = true;
     }
-    if (tokenVerified !== user.emailVerified) {
-      user.emailVerified = tokenVerified;
+    if (tokenVerified && !user.emailVerified) {
+      user.emailVerified = true;
       dirty = true;
     }
 
